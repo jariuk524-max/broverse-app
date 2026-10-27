@@ -3,10 +3,12 @@ import { readChips } from '@/lib/admin/chips';
 
 export const dynamic = 'force-dynamic';
 
-/** Карусель подсказок для поисковой строки (публично: нужна сайту) */
+/** Карусель подсказок для поисковой строки (публично: нужна сайту и кабинетам) */
 export async function GET() {
   try {
-    return NextResponse.json({ chips: await readChips() });
+    const res = NextResponse.json({ chips: await readChips() });
+    res.headers.set('Access-Control-Allow-Origin', '*');
+    return res;
   } catch {
     return NextResponse.json({ chips: [] }, { status: 500 });
   }

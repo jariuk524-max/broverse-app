@@ -7,8 +7,11 @@ import SmartSearch from '@/components/SmartSearch';
 import OrderModal, { type OrderServiceItem } from '@/components/OrderModal';
 import RequestModal from '@/components/RequestModal';
 import AssistWidget from '@/components/AssistWidget';
+import CityWidget from '@/components/CityWidget';
 import { ChevronRight, Shield, Star, Clock, CheckCircle2, Wrench, Phone } from 'lucide-react';
 import { masterAdFallbackImage, type MasterAd } from '@/lib/master-ads';
+import { useCityId, masterInCity } from '@/lib/city';
+import { useRegions } from '@/lib/use-regions';
 import { GARDEN_CATEGORIES } from '@/data/garden-services';
 
 /**
@@ -253,6 +256,11 @@ export default function DomainGrid() {
   const [garden, setGarden] = useState<OrderServiceItem[]>([]);
   const [masters, setMasters] = useState<MasterAd[]>([]);
   const [homeOrder, setHomeOrder] = useState<string[]>([]);
+  /** Запрос поиска поднят сюда — его можно задать из виджета города */
+  const [query, setQuery] = useState('');
+  const [cityId] = useCityId();
+  const { regions } = useRegions();
+  const region = regions.find((r) => r.id === cityId) || regions[0];
 
   // Порядок услуг на главной (выставляется в админке → «Зеркало» → «Как видит клиент»)
   useEffect(() => {
@@ -335,7 +343,18 @@ export default function DomainGrid() {
       })
       .map((x) => x.s);
   }, [services, garden, homeOrder]);
-  const masterItems = useMemo(() => masters.map(adToOrderItem), [masters]);
+  const masterItems = useMemo(() => {
+    const items = masters.map(adToOrderItem);
+    if (!region) return items;
+    // Мастера выбранного города — первыми, остальные готовы к выезду
+    const local = items.filter((i) => masterInCity(i.masterProfile?.city, region.name, region.id));
+    const others = items.filter((i) => !masterInCity(i.masterProfile?.city, region.name, region.id));
+    return [...local, ...others];
+  }, [masters, region]);
+  const localMasterCount = useMemo(() => {
+    if (!region) return 0;
+    return masters.filter((m) => masterInCity(m.master.city, region.name, region.id)).length;
+  }, [masters, region]);
   const allItems = useMemo(() => [...catalogServices, ...masterItems], [catalogServices, masterItems]);
 
   const filteredServices = filter === 'all'
@@ -347,9 +366,12 @@ export default function DomainGrid() {
   return (
     <div className="min-h-screen bg-[#F2F2F7]">
       <Header />
-      <SmartSearch onMasterAdClick={(ad) => setSelectedService(adToOrderItem(ad))} />
+      <SmartSearch query={query} onQueryChange={setQuery} onMasterAdClick={(ad) => setSelectedService(adToOrderItem(ad))} />
 
       <main className="max-w-7xl mx-auto px-4 md:px-6 pb-28">
+
+        {/* Город клиента: время, дата, погода, мастера и услуги выбранного города */}
+        <CityWidget onPickService={setQuery} />
 
         {/* Category Grid — карточки 6 брендов (8pt-сетка: gap 12/16, паддинг 16/20) */}
         <section className="mb-8">
@@ -433,7 +455,11 @@ export default function DomainGrid() {
             <BroVerseLogo className="w-10 h-10" />
             <div className="flex-1">
               <h2 className="text-xl font-extrabold text-zinc-900">Все услуги BroVerse</h2>
-              <p className="text-[13px] text-zinc-500 mt-0.5">{filteredServices.length} услуг · цены и сроки до выезда мастера{masterItems.length > 0 ? ` · из них ${masterItems.length} от мастеров` : ''}</p>
+              <p className="text-[13px] text-zinc-500 mt-0.5">
+                {filteredServices.length} услуг · цены и сроки до выезда мастера
+                {masterItems.length > 0 ? ` · из них ${masterItems.length} от мастеров` : ''}
+                {localMasterCount > 0 ? ` · ${localMasterCount} в городе ${region?.name}` : ''}
+              </p>
             </div>
           </div>
 

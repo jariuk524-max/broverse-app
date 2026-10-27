@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { ArrowLeft, Camera, CheckCircle2, Loader2, Lock, Send } from 'lucide-react';
 import Link from 'next/link';
 import { createServiceRequest } from '@/lib/requests';
 import { useRegions } from '@/lib/use-regions';
+import { useCityId } from '@/lib/city';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
@@ -38,6 +39,13 @@ export default function MasterRegistrationForm() {
   const [experience, setExperience] = useState('middle');
   const [city, setCity] = useState('');
   const { regions } = useRegions();
+  // Город по умолчанию — общий выбор клиента (виджет на главной)
+  const [savedCity, writeSavedCity] = useCityId();
+  useEffect(() => {
+    if (city) return;
+    const r = regions.find((x) => x.id === savedCity);
+    if (r) setCity(r.name);
+  }, [savedCity, regions, city]);
   const [about, setAbout] = useState('');
   const [pdConsent, setPdConsent] = useState(false);
 
@@ -78,6 +86,8 @@ export default function MasterRegistrationForm() {
       photo,
       description,
       domain: 'master',
+      city: city.trim() || undefined,
+      cityId: regions.find((r) => r.name === city.trim())?.id || '',
     });
 
     setSending(false);
@@ -229,7 +239,11 @@ export default function MasterRegistrationForm() {
             </div>
             <select
               value={city}
-              onChange={(e) => setCity(e.target.value)}
+              onChange={(e) => {
+                setCity(e.target.value);
+                const id = regions.find((r) => r.name === e.target.value)?.id;
+                if (id) writeSavedCity(id); // выбор мастера синхронизируется с городом на главной
+              }}
               className="mt-3 w-full rounded-[14px] border border-[#E5E5EA] bg-[#F2F2F7]/80 px-4 py-3 text-[15px] text-[#1C1C1E] outline-none focus:border-[#007AFF]/40 focus:bg-white"
             >
               <option value="">Город (необязательно)</option>

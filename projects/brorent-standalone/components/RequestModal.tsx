@@ -9,6 +9,7 @@ import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { isDataUnlockedNow } from '@/lib/data-lock';
 import { useClientAuth } from '@/lib/use-client-auth';
 import { useRegions } from '@/lib/use-regions';
+import { useCityId } from '@/lib/city';
 
 interface RequestModalProps {
   serviceName?: string;
@@ -48,11 +49,14 @@ export default function RequestModal({
   // Вход клиента: первая заявка требует телефон + код из бота
   const auth = useClientAuth();
 
-  // Где работает BroVerse — выбор региона из справочника руководителя
+  // Где работает BroVerse — выбор региона из справочника руководителя;
+  // город по умолчанию — общий выбор клиента (виджет на главной)
   const { regions } = useRegions();
-  const [cityId, setCityId] = useState('');
-  const activeCity = cityId || regions[0]?.id || 'moscow';
+  const [savedCity, writeSavedCity] = useCityId();
+  const [cityId, setCityIdState] = useState('');
+  const activeCity = cityId || savedCity || regions[0]?.id || 'moscow';
   const activeCityName = regions.find((r) => r.id === activeCity)?.name || regions[0]?.name || 'Москва';
+  const setCityId = (id: string) => { setCityIdState(id); writeSavedCity(id); };
 
   // 152-ФЗ: на время разработки вход закрыт заглушкой — данные не собираются
   if (DATA_COLLECTION_LOCKED && !isDataUnlockedNow()) return <DevStub variant="card" onClose={onClose} title="Заявки временно закрыты" />;

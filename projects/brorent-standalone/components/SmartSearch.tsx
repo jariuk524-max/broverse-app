@@ -1,22 +1,73 @@
 'use client';
 
-import { useState, useMemo, useRef, useEffect } from 'react';
-import { Search, X, ArrowRight, Camera, Sparkles, Loader2, ImageIcon, User } from 'lucide-react';
-import Link from 'next/link';
+import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import {
+  Search, X, ArrowRight, Camera, Sparkles, Loader2, User, Clock, Wrench,
+  ChevronRight,
+} from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { POPULAR_QUERIES } from '@/lib/popular-queries';
-import { getSearchResults } from '@/lib/smart-search';
+import { getSearchResults, type SearchResult } from '@/lib/smart-search';
 import type { Chip, LiveService, SearchIndex } from '@/lib/search-types';
 import type { MasterAd } from '@/lib/master-ads';
 
+const RECENT_KEY = 'bv_recent_queries';
+const RECENT_MAX = 6;
+
+function readRecent(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(RECENT_KEY) || '[]');
+    return Array.isArray(raw) ? raw.filter((x) => typeof x === 'string').slice(0, RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Строка выпадающего списка: недавнее / подсказка / мастер / услуга / каталог */
+type Row =
+  | { kind: 'recent'; id: string; text: string }
+  | { kind: 'chip'; id: string; text: string; query: string; img: string }
+  | { kind: 'master'; id: string; ad: MasterAd; confidence: number }
+  | { kind: 'service'; id: string; result: SearchResult }
+  | { kind: 'all'; id: string };
+
+/** Совпадение выделяется жирным — как в подсказках Google/Яндекса (без жёлтой заливки) */
+function Highlight({ text, q }: { text: string; q: string }) {
+  const query = q.trim().toLowerCase();
+  const lower = text.toLowerCase();
+  const idx = query ? lower.indexOf(query) : -1;
+  if (idx < 0) return <span className="font-medium text-zinc-700">{text}</span>;
+  return (
+    <span className="font-medium text-zinc-700">
+      {text.slice(0, idx)}
+      <b className="font-black text-zinc-900">{text.slice(idx, idx + query.length)}</b>
+      {text.slice(idx + query.length)}
+    </span>
+  );
+}
+
+function SectionLabel({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between px-4 pt-3 pb-1">
+      <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">{children}</span>
+      {action}
+    </div>
+  );
+}
+
 export default function SmartSearch({ query: externalQuery, onQueryChange, onMasterAdClick }: { query?: string; onQueryChange?: (q: string) => void; onMasterAdClick?: (ad: MasterAd) => void } = {}) {
+  const router = useRouter();
   const [internalQuery, setInternalQuery] = useState('');
   const query = externalQuery !== undefined ? externalQuery : internalQuery;
   const setQuery = onQueryChange || setInternalQuery;
   const [isOpen, setIsOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [aiSuggestion, setAiSuggestion] = useState<string | null>(null);
   const [masterAds, setMasterAds] = useState<MasterAd[]>([]);
+  const [recent, setRecent] = useState<string[]>([]);
   /** Живой индекс: услуги из правок админки/модерации + чипы из кабинета руководителя */
   const [liveServices, setLiveServices] = useState<LiveService[]>([]);
   const [chips, setChips] = useState<Chip[]>(() =>
@@ -25,8 +76,10 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    setRecent(readRecent());
     fetch('/api/masters/ads')
       .then((r) => r.json())
       .then((data) => {
@@ -67,6 +120,46 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
     return scored.sort((a, b) => b.confidence - a.confidence).slice(0, 4);
   }, [query, masterAds]);
 
+  /** Единый плоский список строк дропдауна — по нему работают клавиши и мышь */
+  const rows = useMemo<Row[]>(() => {
+    const q = query.trim();
+    if (!q) {
+      const list: Row[] = recent.map((t) => ({ kind: 'recent', id: `recent:${t}`, text: t }));
+      chips.slice(0, 8).forEach((c, i) =>
+        list.push({ kind: 'chip', id: `chip:${i}:${c.query}`, text: c.text, query: c.query, img: c.img })
+      );
+      return list;
+    }
+    const list: Row[] = [];
+    masterResults.forEach(({ ad, confidence }, i) =>
+      list.push({ kind: 'master', id: `master:${ad.id || i}`, ad, confidence })
+    );
+    results.forEach((result) =>
+      list.push({ kind: 'service', id: `service:${result.domain.id}:${result.service}`, result })
+    );
+    if (list.length > 0) list.push({ kind: 'all', id: 'all' });
+    return list;
+  }, [query, recent, chips, results, masterResults]);
+
+  // Новый список — активной становится первая строка
+  useEffect(() => { setActiveIndex(0); }, [rows]);
+  // Запрос пришёл извне (виджет города, чип карусели) — открываем подсказки
+  // и возвращаем фокус в строку поиска
+  useEffect(() => {
+    if (!query.trim()) return;
+    setIsOpen(true);
+    if (document.activeElement !== inputRef.current) {
+      inputRef.current?.focus({ preventScroll: true });
+      inputRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [query]);
+
+  // Подсвечиваемая строка всегда видима в списке
+  useEffect(() => {
+    const el = listRef.current?.querySelector(`[data-idx="${activeIndex}"]`) as HTMLElement | null;
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex]);
+
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
@@ -77,7 +170,82 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const saveRecent = useCallback((text: string) => {
+    const t = text.trim();
+    if (!t) return;
+    setRecent((prev) => {
+      const next = [t, ...prev.filter((x) => x.toLowerCase() !== t.toLowerCase())].slice(0, RECENT_MAX);
+      try { window.localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* приватный режим */ }
+      return next;
+    });
+  }, []);
+
+  const dropRecent = useCallback((text: string) => {
+    setRecent((prev) => {
+      const next = prev.filter((x) => x !== text);
+      try { window.localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* приватный режим */ }
+      return next;
+    });
+  }, []);
+
+  const clearRecent = useCallback(() => {
+    setRecent([]);
+    try { window.localStorage.removeItem(RECENT_KEY); } catch { /* приватный режим */ }
+  }, []);
+
+  const selectRow = useCallback((row?: Row) => {
+    if (!row) return;
+    if (row.kind === 'recent') {
+      saveRecent(row.text);
+      setQuery(row.text);
+      setIsOpen(true);
+      return;
+    }
+    if (row.kind === 'chip') {
+      saveRecent(row.query);
+      setQuery(row.query);
+      setIsOpen(true);
+      return;
+    }
+    saveRecent(query.trim());
+    setIsOpen(false);
+    if (row.kind === 'all') {
+      router.push('/#catalog');
+    } else if (row.kind === 'master') {
+      if (onMasterAdClick) onMasterAdClick(row.ad);
+      else router.push('/#catalog');
+    } else if (row.kind === 'service') {
+      router.push(`/services/${row.result.domain.id}`);
+    }
+  }, [query, router, saveRecent, setQuery, onMasterAdClick]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setIsOpen(false);
+      inputRef.current?.blur();
+      return;
+    }
+    if (!isOpen) {
+      if (e.key === 'ArrowDown') setIsOpen(true);
+      else if (e.key === 'Enter' && query.trim()) { saveRecent(query); setIsOpen(true); }
+      return;
+    }
+    if (rows.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIndex((i) => (i + 1) % rows.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIndex((i) => (i - 1 + rows.length) % rows.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      selectRow(rows[activeIndex] ?? rows[0]);
+    }
+  };
+
   const handleQuickClick = (text: string) => {
+    saveRecent(text);
     setQuery(text);
     setIsOpen(true);
     setAiSuggestion(null);
@@ -112,16 +280,141 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
     setIsAnalyzing(false);
   };
 
-  const highlightMatch = (text: string, q: string) => {
-    if (!q.trim()) return text;
-    const regex = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-    return text.replace(regex, '<mark class="bg-yellow-200 rounded px-0.5">$1</mark>');
+  const hasQuery = Boolean(query.trim());
+  const dropdownOpen = isOpen && (hasQuery || isAnalyzing || rows.length > 0);
+
+  /** Заголовок группы — появляется перед первой строкой секции */
+  const sectionHeader = (row: Row, i: number): React.ReactNode => {
+    const prev = rows[i - 1];
+    if (!hasQuery) {
+      if (row.kind === 'recent' && !prev) {
+        return (
+          <SectionLabel
+            action={
+              recent.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={clearRecent}
+                  className="text-[11px] font-semibold text-zinc-400 hover:text-zinc-700 transition-colors"
+                >
+                  Очистить
+                </button>
+              ) : undefined
+            }
+          >
+            Недавние запросы
+          </SectionLabel>
+        );
+      }
+      if (row.kind === 'chip' && prev?.kind !== 'chip') return <SectionLabel>Популярное</SectionLabel>;
+      return null;
+    }
+    if (row.kind === 'master' && prev?.kind !== 'master') return <SectionLabel>Мастера</SectionLabel>;
+    if (row.kind === 'service' && prev?.kind !== 'service') return <SectionLabel>Услуги</SectionLabel>;
+    return null;
   };
 
-  const getConfidenceColor = (confidence: number) => {
-    if (confidence >= 0.9) return 'text-green-600 bg-green-50';
-    if (confidence >= 0.7) return 'text-blue-600 bg-blue-50';
-    return 'text-zinc-500 bg-zinc-50';
+  const rowBase = 'w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors';
+  const activeCls = (i: number) => (i === activeIndex ? 'bg-zinc-100' : 'hover:bg-zinc-50');
+
+  const renderRow = (row: Row, i: number) => {
+    const common = {
+      'data-idx': i,
+      id: `ss-opt-${i}`,
+      role: 'option' as const,
+      'aria-selected': i === activeIndex,
+      onMouseEnter: () => setActiveIndex(i),
+      onClick: () => selectRow(row),
+    };
+
+    if (row.kind === 'recent') {
+      return (
+        <div key={row.id} {...common} className={`${rowBase} ${activeCls(i)}`}>
+          <Clock size={15} className="text-zinc-400 shrink-0" />
+          <span className="flex-1 min-w-0 truncate text-[15px]"><Highlight text={row.text} q={query} /></span>
+          <button
+            type="button"
+            aria-label="Удалить из недавних"
+            onClick={(e) => { e.stopPropagation(); dropRecent(row.text); }}
+            className="p-1 rounded-full text-zinc-300 hover:text-zinc-600 hover:bg-zinc-200/70 transition-colors shrink-0"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      );
+    }
+
+    if (row.kind === 'chip') {
+      return (
+        <div key={row.id} {...common} className={`${rowBase} ${activeCls(i)}`}>
+          {row.img ? (
+            <img src={row.img} alt="" className="w-7 h-7 rounded-lg object-cover ring-1 ring-black/5 shrink-0" loading="lazy" />
+          ) : (
+            <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-zinc-700 to-zinc-900 shrink-0" />
+          )}
+          <span className="flex-1 min-w-0 truncate text-[15px]"><Highlight text={row.text} q={query} /></span>
+          <ArrowRight size={14} className="text-zinc-300 shrink-0" />
+        </div>
+      );
+    }
+
+    if (row.kind === 'master') {
+      const ad = row.ad;
+      return (
+        <div key={row.id} {...common} className={`${rowBase} ${activeCls(i)} items-start`}>
+          <div className="w-9 h-9 shrink-0 rounded-xl overflow-hidden bg-zinc-100 flex items-center justify-center text-zinc-400">
+            {ad.master?.photo ? (
+              <img src={ad.master.photo} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <User size={16} />
+            )}
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-[15px] leading-snug truncate"><Highlight text={ad.title || ''} q={query} /></p>
+            <p className="text-[12px] text-zinc-500 truncate">
+              <span className="font-bold" style={{ color: ad.color }}>{ad.brand}</span>
+              {' · '}{ad.master?.name}{ad.master?.city ? ` · ${ad.master.city}` : ''}
+              {' · '}{ad.price > 0 ? `${ad.price.toLocaleString('ru-RU')} ₽` : 'Договорная'}
+            </p>
+          </div>
+          <span className="shrink-0 mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold text-amber-600">
+            <Wrench size={10} /> Мастер
+          </span>
+        </div>
+      );
+    }
+
+    if (row.kind === 'service') {
+      const { domain, category, service, description } = row.result;
+      const color = domain.bgClass.includes('#') ? domain.bgClass.replace('bg-[', '').replace(']', '') : '#666';
+      return (
+        <div key={row.id} {...common} className={`${rowBase} ${activeCls(i)} items-start`}>
+          <div
+            className="w-9 h-9 shrink-0 rounded-xl flex items-center justify-center text-white text-[15px] font-black"
+            style={{ backgroundColor: color }}
+          >
+            {domain.brand.charAt(3)}
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-[15px] leading-snug truncate"><Highlight text={service} q={query} /></p>
+            <p className="text-[12px] text-zinc-500 truncate"><Highlight text={description} q={query} /></p>
+          </div>
+          <div className="shrink-0 flex flex-col items-end gap-0.5">
+            <span className="text-[11.5px] font-bold text-zinc-500">{domain.brand}</span>
+            {category && <span className="text-[10.5px] text-zinc-400 truncate max-w-[86px]">{category}</span>}
+          </div>
+          <ChevronRight size={15} className="text-zinc-300 shrink-0 mt-1" />
+        </div>
+      );
+    }
+
+    return (
+      <div key={row.id} {...common} className={`${rowBase} ${activeCls(i)} bg-zinc-50`}>
+        <Search size={15} className="text-zinc-400 shrink-0" />
+        <span className="flex-1 min-w-0 truncate text-[15px] font-semibold text-zinc-700">Все услуги каталога</span>
+        <ArrowRight size={14} className="text-zinc-400 shrink-0" />
+      </div>
+    );
   };
 
   return (
@@ -137,12 +430,18 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
           ref={inputRef}
           type="text"
           value={query}
+          role="combobox"
+          aria-expanded={dropdownOpen}
+          aria-controls="ss-listbox"
+          aria-autocomplete="list"
+          aria-activedescendant={dropdownOpen && rows[activeIndex] ? `ss-opt-${activeIndex}` : undefined}
           onChange={(e) => {
             setQuery(e.target.value);
             setIsOpen(true);
             setAiSuggestion(null);
           }}
           onFocus={() => setIsOpen(true)}
+          onKeyDown={handleKeyDown}
           placeholder="Что нужно починить или почистить?"
           className="flex-1 bg-transparent text-[16px] sm:text-[15px] font-medium text-zinc-900 placeholder:text-zinc-400 focus:outline-none min-w-0"
         />
@@ -176,9 +475,11 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
               setQuery('');
               setPhotoPreview(null);
               setAiSuggestion(null);
+              setIsOpen(true);
               inputRef.current?.focus();
             }}
             className="p-1 rounded-full hover:bg-zinc-100 transition-colors shrink-0"
+            aria-label="Очистить запрос"
           >
             <X size={14} className="text-zinc-400" />
           </button>
@@ -219,10 +520,8 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
         </div>
       )}
 
-      {!query && !isOpen && !photoPreview && null}
-
-      {isOpen && (query.trim() || isAnalyzing) && (
-        <div className="absolute top-full left-0 right-0 mt-2 rounded-[24px] bg-white/90 backdrop-blur-xl border border-white/60 shadow-2xl overflow-hidden z-50 mx-0 sm:mx-0">
+      {dropdownOpen && (
+        <div className="absolute top-full left-0 right-0 mt-2 rounded-[20px] bg-white border border-zinc-200/70 shadow-[0_16px_48px_rgba(0,0,0,0.12)] overflow-hidden z-50 anim-pop">
           {isAnalyzing ? (
             <div className="p-6 sm:p-8 text-center">
               <div className="inline-flex items-center gap-2 sm:gap-3 text-blue-600">
@@ -233,132 +532,51 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
                 Распознаём объект и подбираем решение
               </p>
             </div>
-          ) : results.length > 0 || masterResults.length > 0 ? (
-            <div>
+          ) : rows.length > 0 ? (
+            <div
+              ref={listRef}
+              id="ss-listbox"
+              role="listbox"
+              aria-label="Подсказки поиска"
+              className="max-h-[62vh] overflow-y-auto overscroll-contain py-1.5"
+            >
               {aiSuggestion && (
-                <div className="px-3 sm:px-4 py-2 sm:py-3 bg-gradient-to-r from-blue-50 to-purple-50 border-b border-zinc-100">
+                <div className="mx-3 mb-1 rounded-xl bg-gradient-to-r from-blue-50 to-purple-50 px-3 py-2">
                   <div className="flex items-center gap-2">
-                    <Sparkles size={12} className="text-blue-600" />
-                    <span className="text-[10px] sm:text-xs font-bold text-blue-700">AI рекомендация</span>
+                    <Sparkles size={12} className="text-blue-700" />
+                    <span className="text-[11px] font-bold text-blue-700">AI рекомендация</span>
                   </div>
-                  <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm text-zinc-700">{aiSuggestion}</p>
+                  <p className="mt-0.5 text-[13px] text-zinc-700">{aiSuggestion}</p>
                 </div>
               )}
-              <div className="divide-y divide-zinc-100 max-h-[50vh] overflow-y-auto">
-                {masterResults.map(({ ad, confidence }) => {
-                  const inner = (
-                    <>
-                      <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg sm:rounded-xl overflow-hidden bg-zinc-100 text-zinc-400">
-                        {ad.master?.photo ? (
-                          <img src={ad.master.photo} alt={ad.master.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <User size={16} />
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                          <span className="text-[10px] sm:text-xs font-bold" style={{ color: ad.color }}>{ad.brand}</span>
-                          <span className="text-[9px] sm:text-[10px] font-bold px-1 sm:px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-600">Мастер</span>
-                          <span className={`text-[9px] sm:text-[10px] font-bold px-1 sm:px-1.5 py-0.5 rounded-full ${getConfidenceColor(confidence)}`}>
-                            {Math.round(confidence * 100)}%
-                          </span>
-                        </div>
-                        <p
-                          className="mt-0.5 text-xs sm:text-sm font-bold text-zinc-900 truncate"
-                          dangerouslySetInnerHTML={{ __html: highlightMatch(ad.title || '', query) }}
-                        />
-                        <p className="mt-0.5 text-[10px] sm:text-xs text-zinc-500 truncate">
-                          {ad.master?.name}{ad.master?.city ? ` · ${ad.master.city}` : ''} · {ad.price > 0 ? `${ad.price.toLocaleString('ru-RU')} ₽` : 'Договорная'}
-                        </p>
-                      </div>
-                      <ArrowRight
-                        size={14}
-                        className="mt-2 text-zinc-300 group-hover:text-zinc-600 group-hover:translate-x-1 transition-all shrink-0"
-                      />
-                    </>
-                  );
-                  const rowClass = 'flex items-start gap-3 sm:gap-4 p-3 sm:p-4 hover:bg-zinc-50 transition-colors group';
-                  return onMasterAdClick ? (
-                    <button
-                      key={ad.id}
-                      type="button"
-                      onClick={() => { setIsOpen(false); onMasterAdClick(ad); }}
-                      className={`w-full text-left ${rowClass}`}
-                    >
-                      {inner}
-                    </button>
-                  ) : (
-                    <Link
-                      key={ad.id}
-                      href="/#catalog"
-                      onClick={() => setIsOpen(false)}
-                      className={rowClass}
-                    >
-                      {inner}
-                    </Link>
-                  );
-                })}
-                {results.map((result, i) => (
-                  <Link
-                    key={`${result.domain.id}-${result.service}-${i}`}
-                    href={`/services/${result.domain.id}`}
-                    onClick={() => setIsOpen(false)}
-                    className="flex items-start gap-3 sm:gap-4 p-3 sm:p-4 hover:bg-zinc-50 transition-colors group"
-                  >
-                    <div
-                      className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg sm:rounded-xl text-white text-xs sm:text-sm font-black"
-                      style={{ backgroundColor: result.domain.bgClass.includes('#') ? result.domain.bgClass.replace('bg-[', '').replace(']', '') : '#666' }}
-                    >
-                      {result.domain.brand.charAt(3)}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                        <span className="text-[10px] sm:text-xs font-bold text-zinc-500">{result.domain.brand}</span>
-                        {result.category && (
-                          <span className="text-[9px] sm:text-[10px] text-zinc-400">• {result.category}</span>
-                        )}
-                        <span className={`text-[9px] sm:text-[10px] font-bold px-1 sm:px-1.5 py-0.5 rounded-full ${getConfidenceColor(result.confidence)}`}>
-                          {Math.round(result.confidence * 100)}%
-                        </span>
-                      </div>
-                      <p
-                        className="mt-0.5 text-xs sm:text-sm font-bold text-zinc-900 truncate"
-                        dangerouslySetInnerHTML={{ __html: highlightMatch(result.service, query) }}
-                      />
-                      <p
-                        className="mt-0.5 text-[10px] sm:text-xs text-zinc-500 truncate"
-                        dangerouslySetInnerHTML={{ __html: highlightMatch(result.description, query) }}
-                      />
-                    </div>
-                    <ArrowRight
-                      size={14}
-                      className="mt-2 text-zinc-300 group-hover:text-zinc-600 group-hover:translate-x-1 transition-all shrink-0"
-                    />
-                  </Link>
-                ))}
-              </div>
+              {rows.map((row, i) => (
+                <div key={row.id}>
+                  {sectionHeader(row, i)}
+                  {renderRow(row, i)}
+                </div>
+              ))}
             </div>
-          ) : query.trim() ? (
+          ) : hasQuery ? (
             <div className="p-6 sm:p-8 text-center">
-              <p className="text-xs sm:text-sm font-bold text-zinc-500">Ничего не найдено</p>
-              <p className="mt-1 text-xs text-zinc-500">Попробуйте загрузить фото или изменить запрос</p>
+              <p className="text-sm font-bold text-zinc-600">Ничего не найдено по запросу «{query}»</p>
+              <p className="mt-1 text-xs text-zinc-500">Уточните формулировку или загрузите фото — AI подскажет услугу</p>
               <div className="mt-4 flex gap-2 justify-center">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 sm:gap-2 rounded-xl bg-zinc-900 px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-bold text-white hover:bg-zinc-800 transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 transition-colors"
                 >
-                  <Camera size={10} />
-                  Фото
+                  <Camera size={11} />
+                  Загрузить фото
                 </button>
-                <Link
-                  href="/services/wash"
-                  onClick={() => setIsOpen(false)}
-                  className="inline-flex items-center gap-1.5 sm:gap-2 rounded-xl bg-zinc-100 px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-bold text-zinc-700 hover:bg-zinc-200 transition-colors"
+                <button
+                  type="button"
+                  onClick={() => { setIsOpen(false); router.push('/#catalog'); }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-100 px-4 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-200 transition-colors"
                 >
-                  Заявка
-                  <ArrowRight size={10} />
-                </Link>
+                  Каталог
+                  <ArrowRight size={11} />
+                </button>
               </div>
             </div>
           ) : null}

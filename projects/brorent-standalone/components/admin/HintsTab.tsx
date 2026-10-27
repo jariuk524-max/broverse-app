@@ -21,7 +21,10 @@ export default function HintsTab() {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  /** Клик по превью — прокручиваем к редактированию этой строки */
+  const [focusKey, setFocusKey] = useState<string | null>(null);
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
     fetch('/api/admin/chips')
@@ -128,9 +131,57 @@ export default function HintsTab() {
         </p>
       </div>
 
+      <div className="bg-white rounded-[16px] p-4 shadow-sm">
+        <div className="flex items-center justify-between">
+          <p className="text-[13px] font-bold text-zinc-900">Как видит клиент</p>
+          <span className="text-[11px] font-semibold text-zinc-400">{chips.length} из {MAX_CHIPS}</span>
+        </div>
+        <p className="text-[11px] text-zinc-500 mt-1">
+          Карусель под поиском на главной. Клик по чипу — перейти к его правке.
+        </p>
+        <div className="mt-3 flex gap-2.5 overflow-x-auto pb-1 scrollbar-hide">
+          {chips.length === 0 ? (
+            <div className="w-full rounded-[18px] border-2 border-dashed border-zinc-200 p-5 text-center">
+              <p className="text-[12px] font-semibold text-zinc-400">Подсказок пока нет — добавьте первую ниже</p>
+            </div>
+          ) : (
+            chips.map((c) => (
+              <button
+                key={`pv-${c.key}`}
+                type="button"
+                onClick={() => {
+                  setFocusKey(c.key);
+                  rowRefs.current[c.key]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }}
+                className="group relative w-[152px] h-[104px] shrink-0 rounded-[18px] overflow-hidden shadow-sm ring-1 ring-black/5 active:scale-[0.97] transition-transform"
+                title="Открыть редактирование"
+              >
+                {c.img ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={c.img} alt="" className="absolute inset-0 w-full h-full object-cover" />
+                ) : (
+                  <div className="absolute inset-0 bg-gradient-to-br from-zinc-700 to-zinc-900" />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/15 to-transparent" />
+                <p className="absolute inset-x-3 bottom-2.5 text-left text-[13px] font-bold text-white leading-tight drop-shadow-sm line-clamp-2">
+                  {c.text || 'без подписи'}
+                </p>
+                <span className="absolute top-2 right-2 rounded-full bg-white/85 px-2 py-0.5 text-[10px] font-bold text-zinc-700 opacity-0 group-hover:opacity-100 transition-opacity">
+                  править
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+
       <div className="space-y-3">
         {chips.map((c, i) => (
-          <div key={c.key} className="bg-white rounded-[16px] p-3.5 shadow-sm">
+          <div
+            key={c.key}
+            ref={(el) => { rowRefs.current[c.key] = el; }}
+            className={`bg-white rounded-[16px] p-3.5 shadow-sm transition-shadow ${focusKey === c.key ? 'ring-2 ring-zinc-900/70' : ''}`}
+          >
             <div className="flex items-start gap-3">
               <div className="shrink-0 flex flex-col items-center gap-1">
                 <button

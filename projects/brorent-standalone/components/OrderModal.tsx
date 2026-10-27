@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react';
 import { CheckCircle2, X, Phone, MessageCircle, Zap, Minus, Plus, Truck, ChevronLeft, ShoppingCart } from 'lucide-react';
 import { createOrderInSupabase } from '@/lib/monolith-bridge';
 import { useRegions } from '@/lib/use-regions';
+import { useCityId } from '@/lib/city';
 import MasterOrderStatus from '@/components/MasterOrderStatus';
 import { saveOrder } from '@/components/Header';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
@@ -81,7 +82,7 @@ const ADDON_PRODUCTS = [
 
 function getMoscowHour(): number {
   const now = new Date();
-  const msk = new Date(now.getTime() + (3 * 60 * 60 * 1000) - (now.getTimezoneOffset() * 60 * 1000));
+  const msk = new Date(now.getTime() + now.getTimezoneOffset() * 60 * 1000 + 3 * 60 * 60 * 1000);
   return msk.getHours();
 }
 
@@ -114,12 +115,15 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
   const [closing, setClosing] = useState(false);
   const [pdConsent, setPdConsent] = useState(false);
 
-  // Где работает BroVerse — выбор региона из справочника руководителя
+  // Где работает BroVerse — выбор региона из справочника руководителя;
+  // город по умолчанию — общий выбор клиента (виджет на главной)
   const { regions } = useRegions();
-  const [cityId, setCityId] = useState('');
-  const activeCity = cityId || regions[0]?.id || 'moscow';
+  const [savedCity, writeSavedCity] = useCityId();
+  const [cityId, setCityIdState] = useState('');
+  const activeCity = cityId || savedCity || regions[0]?.id || 'moscow';
   const activeRegion = regions.find((r) => r.id === activeCity) || regions[0];
   const activeCityName = activeRegion?.name || 'Москва';
+  const setCityId = (id: string) => { setCityIdState(id); writeSavedCity(id); };
 
   const handleClose = useCallback(() => {
     setClosing(true);

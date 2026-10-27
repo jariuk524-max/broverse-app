@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import WorkCities from '@/components/WorkCities';
 import {
   ArrowRight, ClipboardList, UserRound, Wrench, GraduationCap,
   Star, MessageCircle, MapPin, ChevronRight, Home,
@@ -134,6 +135,9 @@ export default function MastersPage() {
             {BRANDS.map((b) => (
               <span key={b} className="px-2.5 py-1 rounded-full bg-white text-[10px] font-bold text-zinc-400 shadow-sm">{b}</span>
             ))}
+          </div>
+          <div className="flex justify-center mt-2.5">
+            <WorkCities />
           </div>
         </section>
 

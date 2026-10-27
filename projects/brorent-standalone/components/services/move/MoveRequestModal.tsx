@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { X, Send, Loader2, CheckCircle2, ChevronLeft, MapPin, CalendarDays, Package, Phone } from 'lucide-react';
 import { createServiceRequest } from '@/lib/requests';
+import { useCityId } from '@/lib/city';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
@@ -66,6 +67,12 @@ export default function MoveRequestModal({ presetService, onClose }: MoveRequest
   const [objType, setObjType] = useState(preset.objType || 'Квартира');
   const [size, setSize] = useState(preset.size || '1–2 комнаты');
   const [city, setCity] = useState<'Москва' | 'Область' | 'Межгород'>('Москва');
+  // Город по умолчанию — общий выбор клиента (виджет на главной)
+  const [savedCity] = useCityId();
+  useEffect(() => {
+    if (savedCity === 'moscow') setCity('Москва');
+    else if (savedCity === 'moscow-oblast') setCity('Область');
+  }, [savedCity]);
 
   const [opts, setOpts] = useState<Record<string, boolean>>(
     Object.fromEntries(OPTIONS.map((o) => [o.id, Boolean(o.def) || (o.id === 'outtown' && preset.outtown === true)]))
