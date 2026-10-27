@@ -73,7 +73,9 @@ export default function CityWidget({ onPickService }: { onPickService?: (q: stri
     return () => { alive = false; };
   }, [region?.id, region?.lat, region?.lng]);
 
-  const tz = weather?.timezone || regionTimezone(region?.id, region?.name);
+  // Часы — по часовому поясу региона из справочника: open-meteo на Vercel
+  // отдаёт «Etc/GMT» (смещение 0), городской таймзоне доверять нельзя
+  const tz = region?.id || region?.name ? regionTimezone(region?.id, region?.name) : weather?.timezone;
   const time = useMemo(() => {
     try {
       return new Intl.DateTimeFormat('ru-RU', tz ? { timeZone: tz, hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' }).format(now);

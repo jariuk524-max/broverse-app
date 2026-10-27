@@ -20,7 +20,7 @@ async function fromOpenMeteo(lat: number, lng: number): Promise<Weather | null> 
     const url =
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}` +
       '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m' +
-      '&timezone=auto';
+      '&wind_speed_unit=ms&timezone=auto';
     const res = await fetch(url, { next: { revalidate: 300 }, headers: { 'user-agent': UA } });
     if (!res.ok) return null;
     const json = await res.json();
