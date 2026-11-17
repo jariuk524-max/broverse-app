@@ -8,6 +8,9 @@ const MAX_MSGS = 100;
 type ChatMsg = { id: string; from: 'client' | 'master'; text: string; at: string };
 type Chats = Record<string, { messages: ChatMsg[] }>;
 
+/** Переписка по заказу закрывается вместе с заказом */
+const LOCKED_STATUSES = new Set(['completed', 'rejected']);
+
 function getSupabase() {
   return createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -42,10 +45,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ messages: [] }, { status: 400 });
   }
   try {
-    const chats = await loadChats(getSupabase());
-    return NextResponse.json({ messages: chats[orderId]?.messages || [] });
+    const db = getSupabase();
+    const [{ data: order }, chats] = await Promise.all([
+      db.from('orders').select('status').eq('id', orderId).single(),
+      loadChats(db),
+    ]);
+    const status = typeof order?.status === 'string' ? order.status : null;
+    const locked = !!status && LOCKED_STATUSES.has(status);
+    return NextResponse.json({ messages: chats[orderId]?.messages || [], status, locked });
   } catch {
-    return NextResponse.json({ messages: [] }, { status: 500 });
+    return NextResponse.json({ messages: [], status: null, locked: false }, { status: 500 });
   }
 }
 
@@ -61,8 +70,14 @@ export async function POST(req: NextRequest) {
 
   try {
     const db = getSupabase();
-    const { data: order } = await db.from('orders').select('id').eq('id', orderId).single();
+    const { data: order } = await db.from('orders').select('status').eq('id', orderId).single();
     if (!order) return NextResponse.json({ error: 'Заявка не найдена' }, { status: 404 });
+    if (LOCKED_STATUSES.has(String(order.status))) {
+      return NextResponse.json(
+        { error: 'Заказ закрыт — переписка недоступна. Оцените мастера.', locked: true },
+        { status: 423 }
+      );
+    }
 
     const chats = await loadChats(db);
     const thread = chats[orderId]?.messages || [];

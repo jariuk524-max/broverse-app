@@ -34,6 +34,9 @@ export async function GET(req: NextRequest) {
         finalPrice: Number.isFinite(rawFinal) && rawFinal > 0 ? rawFinal : null,
         masterRequisites: reqs && typeof reqs === 'object' ? reqs : null,
         paymentConfirmedAt: typeof meta.payment_confirmed_at === 'string' ? meta.payment_confirmed_at : null,
+        waitingPaymentAt: typeof meta.waiting_payment_at === 'string' ? meta.waiting_payment_at : null,
+        /** Отзыв клиента (если уже оставлен) — чтобы показать «Спасибо» вместо формы */
+        feedback: meta.feedback && typeof meta.feedback === 'object' ? meta.feedback : null,
       },
     });
   } catch {

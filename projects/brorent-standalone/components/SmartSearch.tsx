@@ -2,14 +2,17 @@
 
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
-  Search, X, ArrowRight, Camera, Sparkles, Loader2, User, Clock, Wrench,
+  Search, X, ArrowRight, ArrowLeft, Camera, Sparkles, Loader2, User, Clock, Wrench,
   ChevronRight,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { POPULAR_QUERIES } from '@/lib/popular-queries';
-import { getSearchResults, type SearchResult } from '@/lib/smart-search';
+import { getSearchResults, normalize, type SearchResult } from '@/lib/smart-search';
 import type { Chip, LiveService, SearchIndex } from '@/lib/search-types';
 import type { MasterAd } from '@/lib/master-ads';
+import { useCityId, masterInCity } from '@/lib/city';
+import { useRegions } from '@/lib/use-regions';
+import { BRO_DOMAINS, type BroDomain } from '@/lib/domains';
 
 const RECENT_KEY = 'bv_recent_queries';
 const RECENT_MAX = 6;
@@ -24,12 +27,22 @@ function readRecent(): string[] {
   }
 }
 
-/** Строка выпадающего списка: недавнее / подсказка / мастер / услуга / каталог */
+/** Русское склонение: 1 решение / 2 решения / 5 решений */
+function pluralRu(n: number, one: string, few: string, many: string): string {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return few;
+  return many;
+}
+
+/** Строка выпадающего списка: недавнее / подсказка / мастер / услуга / бренд */
 type Row =
   | { kind: 'recent'; id: string; text: string }
   | { kind: 'chip'; id: string; text: string; query: string; img: string }
   | { kind: 'master'; id: string; ad: MasterAd; confidence: number }
   | { kind: 'service'; id: string; result: SearchResult }
+  | { kind: 'domain'; id: string; domain: BroDomain }
   | { kind: 'all'; id: string };
 
 /** Совпадение выделяется жирным — как в подсказках Google/Яндекса (без жёлтой заливки) */
@@ -49,8 +62,8 @@ function Highlight({ text, q }: { text: string; q: string }) {
 
 function SectionLabel({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between px-4 pt-3 pb-1">
-      <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">{children}</span>
+    <div className="flex items-center justify-between px-4 pt-3.5 pb-1.5">
+      <span className="text-[11px] font-bold uppercase tracking-widest text-zinc-400">{children}</span>
       {action}
     </div>
   );
@@ -77,6 +90,13 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  /** Город клиента — подставляется в подсказку «Поиск в …» (общий выбор города lib/city) */
+  const [cityId] = useCityId();
+  const { regions } = useRegions();
+  const region = regions.find((r) => r.id === cityId) || regions[0];
+  const cityName = region?.name || 'Москва';
+  const placeholderText = `Поиск в ${cityName}`;
 
   useEffect(() => {
     setRecent(readRecent());
@@ -117,8 +137,35 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
         return { ad, confidence };
       })
       .filter((r) => r.confidence > 0);
-    return scored.sort((a, b) => b.confidence - a.confidence).slice(0, 4);
-  }, [query, masterAds]);
+    scored.sort((a, b) => b.confidence - a.confidence);
+    // Город клиента влияет на выдачу: мастера своего города — первыми,
+    // остальные ниже (та же логика, что в каталоге DomainGrid)
+    if (region) {
+      const inCity = scored.filter((r) => masterInCity(r.ad.master?.city, region.name, region.id));
+      const others = scored.filter((r) => !masterInCity(r.ad.master?.city, region.name, region.id));
+      return [...inCity, ...others].slice(0, 4);
+    }
+    return scored.slice(0, 4);
+  }, [query, masterAds, region?.id, region?.name]);
+
+  /** Бренды-сайты экосистемы, совпавшие с запросом — поиск видит весь проект */
+  const domainResults = useMemo(() => {
+    const q = normalize(query.trim());
+    if (!q) return [];
+    const words = q.split(/\s+/).filter((w) => w.length > 2);
+    return BRO_DOMAINS
+      .filter((d) => !d.isHub)
+      .map((d) => {
+        const brand = normalize(d.brand);
+        const tagline = normalize(d.tagline);
+        if (brand.includes(q) || tagline.includes(q)) return { domain: d, score: 2 };
+        if (words.some((w) => brand.includes(w) || tagline.includes(w))) return { domain: d, score: 1 };
+        return null;
+      })
+      .filter((x): x is { domain: BroDomain; score: number } => x !== null)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 2);
+  }, [query]);
 
   /** Единый плоский список строк дропдауна — по нему работают клавиши и мышь */
   const rows = useMemo<Row[]>(() => {
@@ -137,9 +184,12 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
     results.forEach((result) =>
       list.push({ kind: 'service', id: `service:${result.domain.id}:${result.service}`, result })
     );
+    domainResults.forEach(({ domain }) =>
+      list.push({ kind: 'domain', id: `domain:${domain.id}`, domain })
+    );
     if (list.length > 0) list.push({ kind: 'all', id: 'all' });
     return list;
-  }, [query, recent, chips, results, masterResults]);
+  }, [query, recent, chips, results, masterResults, domainResults]);
 
   // Новый список — активной становится первая строка
   useEffect(() => { setActiveIndex(0); }, [rows]);
@@ -193,6 +243,16 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
     try { window.localStorage.removeItem(RECENT_KEY); } catch { /* приватный режим */ }
   }, []);
 
+  /** «Назад»: сбрасываем запрос и возвращаемся к недавним/популярным подсказкам */
+  const goBack = useCallback(() => {
+    setQuery('');
+    setAiSuggestion(null);
+    setPhotoPreview(null);
+    setIsAnalyzing(false);
+    setIsOpen(true);
+    inputRef.current?.focus();
+  }, [setQuery]);
+
   const selectRow = useCallback((row?: Row) => {
     if (!row) return;
     if (row.kind === 'recent') {
@@ -216,12 +276,15 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
       else router.push('/#catalog');
     } else if (row.kind === 'service') {
       router.push(`/services/${row.result.domain.id}`);
+    } else if (row.kind === 'domain') {
+      router.push(`/services/${row.domain.id}`);
     }
   }, [query, router, saveRecent, setQuery, onMasterAdClick]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
       e.preventDefault();
+      if (query.trim()) { goBack(); return; }
       setIsOpen(false);
       inputRef.current?.blur();
       return;
@@ -282,6 +345,34 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
 
   const hasQuery = Boolean(query.trim());
   const dropdownOpen = isOpen && (hasQuery || isAnalyzing || rows.length > 0);
+  const solutionsCount = rows.filter((r) => r.kind !== 'all').length;
+
+  /**
+   * Высота списка подсказок — «под клавиатуру»: на мобильных считаем реальную
+   * видимую высоту (visualViewport, уменьшается при открытой клавиатуре) минус
+   * низ строки поиска, чтобы список всегда был виден целиком.
+   */
+  const [listMaxH, setListMaxH] = useState<number>(420);
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const update = () => {
+      const el = containerRef.current;
+      if (!el) return;
+      const vv = window.visualViewport;
+      // запас: mt-2 дропдауна + шапка «← Назад» (~41 px) + воздух снизу
+      const avail = (vv ? vv.height : window.innerHeight) - el.getBoundingClientRect().bottom - 56;
+      setListMaxH(Math.max(160, Math.min(avail, 520)));
+    };
+    update();
+    window.visualViewport?.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [dropdownOpen, query]);
 
   /** Заголовок группы — появляется перед первой строкой секции */
   const sectionHeader = (row: Row, i: number): React.ReactNode => {
@@ -311,11 +402,14 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
     }
     if (row.kind === 'master' && prev?.kind !== 'master') return <SectionLabel>Мастера</SectionLabel>;
     if (row.kind === 'service' && prev?.kind !== 'service') return <SectionLabel>Услуги</SectionLabel>;
+    if (row.kind === 'domain' && prev?.kind !== 'domain') return <SectionLabel>Бренды</SectionLabel>;
     return null;
   };
 
   const rowBase = 'w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors';
   const activeCls = (i: number) => (i === activeIndex ? 'bg-zinc-100' : 'hover:bg-zinc-50');
+  /** Единая плашка-бейдж для всех строк результата */
+  const badgeBase = 'shrink-0 mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold';
 
   const renderRow = (row: Row, i: number) => {
     const common = {
@@ -377,7 +471,7 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
               {' · '}{ad.price > 0 ? `${ad.price.toLocaleString('ru-RU')} ₽` : 'Договорная'}
             </p>
           </div>
-          <span className="shrink-0 mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold text-amber-600">
+          <span className={`${badgeBase} bg-amber-50 text-amber-600`}>
             <Wrench size={10} /> Мастер
           </span>
         </div>
@@ -397,19 +491,40 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-[15px] leading-snug truncate"><Highlight text={service} q={query} /></p>
-            <p className="text-[12px] text-zinc-500 truncate"><Highlight text={description} q={query} /></p>
+            <p className="text-[12px] text-zinc-500 truncate">
+              <Highlight text={description} q={query} />
+              {category ? ` · ${category}` : ''}
+            </p>
           </div>
-          <div className="shrink-0 flex flex-col items-end gap-0.5">
-            <span className="text-[11.5px] font-bold text-zinc-500">{domain.brand}</span>
-            {category && <span className="text-[10.5px] text-zinc-400 truncate max-w-[86px]">{category}</span>}
+          <span className={`${badgeBase} bg-zinc-100 text-zinc-600`}>{domain.brand}</span>
+          <ChevronRight size={15} className="text-zinc-300 shrink-0 mt-1" />
+        </div>
+      );
+    }
+
+    if (row.kind === 'domain') {
+      const d = row.domain;
+      const color = d.bgClass.includes('#') ? d.bgClass.replace('bg-[', '').replace(']', '') : '#18181b';
+      return (
+        <div key={row.id} {...common} className={`${rowBase} ${activeCls(i)} items-start`}>
+          <div
+            className="w-9 h-9 shrink-0 rounded-xl flex items-center justify-center text-white text-[15px] font-black"
+            style={{ backgroundColor: color }}
+          >
+            {d.brand.charAt(3)}
           </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-[15px] leading-snug truncate"><Highlight text={d.brand} q={query} /></p>
+            <p className="text-[12px] text-zinc-500 truncate"><Highlight text={d.tagline} q={query} /></p>
+          </div>
+          <span className={`${badgeBase} bg-zinc-900 text-white`}>Весь сайт</span>
           <ChevronRight size={15} className="text-zinc-300 shrink-0 mt-1" />
         </div>
       );
     }
 
     return (
-      <div key={row.id} {...common} className={`${rowBase} ${activeCls(i)} bg-zinc-50`}>
+      <div key={row.id} {...common} className={`${rowBase} ${activeCls(i)} bg-zinc-50 border-t border-zinc-100/70`}>
         <Search size={15} className="text-zinc-400 shrink-0" />
         <span className="flex-1 min-w-0 truncate text-[15px] font-semibold text-zinc-700">Все услуги каталога</span>
         <ArrowRight size={14} className="text-zinc-400 shrink-0" />
@@ -425,26 +540,60 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
           isOpen ? 'border-zinc-400 shadow-xl' : 'border-zinc-200'
         }`}
       >
-        <Search size={18} className="text-zinc-400 shrink-0" />
-        <input
-          ref={inputRef}
-          type="text"
-          value={query}
-          role="combobox"
-          aria-expanded={dropdownOpen}
-          aria-controls="ss-listbox"
-          aria-autocomplete="list"
-          aria-activedescendant={dropdownOpen && rows[activeIndex] ? `ss-opt-${activeIndex}` : undefined}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setIsOpen(true);
-            setAiSuggestion(null);
-          }}
-          onFocus={() => setIsOpen(true)}
-          onKeyDown={handleKeyDown}
-          placeholder="Что нужно починить или почистить?"
-          className="flex-1 bg-transparent text-[16px] sm:text-[15px] font-medium text-zinc-900 placeholder:text-zinc-400 focus:outline-none min-w-0"
-        />
+        {/* «Назад» появляется, как только есть запрос — привычная логика из Google/Яндекса */}
+        {hasQuery ? (
+          <button
+            type="button"
+            onClick={goBack}
+            aria-label="Назад — очистить запрос"
+            className="-ml-1 p-1.5 rounded-full text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 transition-colors shrink-0"
+          >
+            <ArrowLeft size={18} />
+          </button>
+        ) : (
+          <Search size={18} className="text-zinc-400 shrink-0" />
+        )}
+        {/* Кинетический плейсхолдер: буквы «слетаются» в слово при появлении
+            и при смене города (anim-letter в globals.css) */}
+        <div className="relative flex-1 min-w-0">
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            role="combobox"
+            aria-expanded={dropdownOpen}
+            aria-controls="ss-listbox"
+            aria-autocomplete="list"
+            aria-activedescendant={dropdownOpen && rows[activeIndex] ? `ss-opt-${activeIndex}` : undefined}
+            aria-label={`Поиск в ${cityName}`}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setIsOpen(true);
+              setAiSuggestion(null);
+            }}
+            onFocus={() => setIsOpen(true)}
+            onKeyDown={handleKeyDown}
+            placeholder=""
+            className="w-full bg-transparent text-[16px] sm:text-[15px] font-medium text-zinc-900 placeholder:text-zinc-400 focus:outline-none min-w-0"
+          />
+          {!query && (
+            <span
+              key={cityName}
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 left-0 flex items-center text-[16px] sm:text-[15px] font-medium text-zinc-400"
+            >
+              {placeholderText.split('').map((ch, i) => (
+                <span
+                  key={i}
+                  className="anim-letter"
+                  style={{ animationDelay: `${i * 28}ms` }}
+                >
+                  {ch === ' ' ? ' ' : ch}
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
         <input
           ref={fileInputRef}
           type="file"
@@ -468,22 +617,6 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
             <Camera size={16} />
           )}
         </button>
-        {query && (
-          <button
-            type="button"
-            onClick={() => {
-              setQuery('');
-              setPhotoPreview(null);
-              setAiSuggestion(null);
-              setIsOpen(true);
-              inputRef.current?.focus();
-            }}
-            className="p-1 rounded-full hover:bg-zinc-100 transition-colors shrink-0"
-            aria-label="Очистить запрос"
-          >
-            <X size={14} className="text-zinc-400" />
-          </button>
-        )}
       </div>
 
       {photoPreview && (
@@ -521,7 +654,28 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
       )}
 
       {dropdownOpen && (
-        <div className="absolute top-full left-0 right-0 mt-2 rounded-[20px] bg-white border border-zinc-200/70 shadow-[0_16px_48px_rgba(0,0,0,0.12)] overflow-hidden z-50 anim-pop">
+        <div className="absolute top-full left-0 right-0 mt-2 rounded-[24px] bg-white/95 backdrop-blur-xl border border-white/70 shadow-[0_24px_64px_rgba(0,0,0,0.13)] overflow-hidden z-50 anim-pop">
+          {/* Единая шапка раздела — как на главной: ← Назад + подпись,
+              работает во всех состояниях (популярное, запрос, AI-анализ) */}
+          <div className="flex items-center gap-2 border-b border-zinc-100/70 bg-white/60 px-3 py-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (hasQuery || isAnalyzing || photoPreview) goBack();
+                else { setIsOpen(false); inputRef.current?.blur(); }
+              }}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-zinc-100 px-3 py-1.5 text-[12px] font-bold text-zinc-600 hover:bg-zinc-200 transition-colors"
+            >
+              <ArrowLeft size={13} /> Назад
+            </button>
+            <span className="min-w-0 truncate text-[11.5px] text-zinc-400">
+              {hasQuery
+                ? `${solutionsCount} ${pluralRu(solutionsCount, 'решение', 'решения', 'решений')} по запросу «${query}»`
+                : isAnalyzing
+                  ? 'AI анализ фото'
+                  : 'Подсказки и популярное'}
+            </span>
+          </div>
           {isAnalyzing ? (
             <div className="p-6 sm:p-8 text-center">
               <div className="inline-flex items-center gap-2 sm:gap-3 text-blue-600">
@@ -533,29 +687,35 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
               </p>
             </div>
           ) : rows.length > 0 ? (
-            <div
-              ref={listRef}
-              id="ss-listbox"
-              role="listbox"
-              aria-label="Подсказки поиска"
-              className="max-h-[62vh] overflow-y-auto overscroll-contain py-1.5"
-            >
-              {aiSuggestion && (
-                <div className="mx-3 mb-1 rounded-xl bg-gradient-to-r from-blue-50 to-purple-50 px-3 py-2">
-                  <div className="flex items-center gap-2">
-                    <Sparkles size={12} className="text-blue-700" />
-                    <span className="text-[11px] font-bold text-blue-700">AI рекомендация</span>
+            <>
+              <div
+                ref={listRef}
+                id="ss-listbox"
+                role="listbox"
+                aria-label="Подсказки поиска"
+                style={{ maxHeight: listMaxH }}
+                className="overflow-y-auto overscroll-contain py-1.5"
+              >
+                {aiSuggestion && (
+                  <div className="mx-3 mb-1 rounded-xl bg-gradient-to-r from-blue-50 to-purple-50 px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles size={12} className="text-blue-700" />
+                      <span className="text-[11px] font-bold text-blue-700">AI рекомендация</span>
+                    </div>
+                    <p className="mt-0.5 text-[13px] text-zinc-700">{aiSuggestion}</p>
                   </div>
-                  <p className="mt-0.5 text-[13px] text-zinc-700">{aiSuggestion}</p>
-                </div>
-              )}
-              {rows.map((row, i) => (
-                <div key={row.id}>
-                  {sectionHeader(row, i)}
-                  {renderRow(row, i)}
-                </div>
-              ))}
-            </div>
+                )}
+                {rows.map((row, i) => {
+                  const header = sectionHeader(row, i);
+                  return (
+                    <div key={row.id} className={header && i > 0 ? 'border-t border-zinc-100/70' : ''}>
+                      {header}
+                      {renderRow(row, i)}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           ) : hasQuery ? (
             <div className="p-6 sm:p-8 text-center">
               <p className="text-sm font-bold text-zinc-600">Ничего не найдено по запросу «{query}»</p>
@@ -564,7 +724,7 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-100 px-4 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-200 transition-colors"
                 >
                   <Camera size={11} />
                   Загрузить фото

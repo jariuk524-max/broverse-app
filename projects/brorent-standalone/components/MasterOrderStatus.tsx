@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Loader2, CheckCircle2, Star, Clock, Users, CreditCard, Building2, Smartphone, Wallet } from 'lucide-react';
-import { getRequestSnapshot, forwardRequestToMaster, agreeRequestRematch } from '@/lib/requests';
+import { getRequestSnapshot, forwardRequestToMaster, agreeRequestRematch, submitFeedback, feedbackAccess, type OrderFeedback } from '@/lib/requests';
+import ConsentCheckbox from '@/components/ConsentCheckbox';
 import OrderChat from '@/components/OrderChat';
 import type { MasterAd } from '@/lib/master-ads';
 
@@ -42,6 +43,15 @@ export default function MasterOrderStatus({
   // Счёт к оплате (из снимка заявки): сумма + реквизиты мастера
   const [payPrice, setPayPrice] = useState<number | null>(null);
   const [requisites, setRequisites] = useState<{ card?: string; account?: string; sbp?: string } | null>(null);
+  // Оценка мастера после закрытия заказа
+  const [waitingPaymentAt, setWaitingPaymentAt] = useState<string | null>(null);
+  const [paymentConfirmedAt, setPaymentConfirmedAt] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<OrderFeedback | null>(null);
+  const [rating, setRating] = useState(0);
+  const [ratingBusy, setRatingBusy] = useState(false);
+  const [ratingErr, setRatingErr] = useState('');
+  const [pdConsent, setPdConsent] = useState(false);
+  const [, setClock] = useState(0);
 
   // Живой статус: принят → работа завершена (к оплате) → оплачено; иначе отказ/истекло
   useEffect(() => {
@@ -53,10 +63,18 @@ export default function MasterOrderStatus({
       if (snap.status === 'awaiting_payment') {
         setPayPrice(snap.finalPrice);
         setRequisites(snap.masterRequisites);
+        setWaitingPaymentAt(snap.waitingPaymentAt);
+        setPaymentConfirmedAt(snap.paymentConfirmedAt);
         setPhase('to_pay');
         return;
       }
-      if (snap.status === 'completed') { setPhase('paid'); return; }
+      if (snap.status === 'completed') {
+        setWaitingPaymentAt(snap.waitingPaymentAt);
+        setPaymentConfirmedAt(snap.paymentConfirmedAt);
+        setFeedback(snap.feedback);
+        setPhase('paid');
+        return;
+      }
       if (phase === 'waiting') {
         if (snap.status === 'accepted') { setPhase('accepted'); return; }
         if (snap.status === 'rejected') { setReason('admin'); setPhase('prompt'); return; }
@@ -83,8 +101,35 @@ export default function MasterOrderStatus({
     return () => { alive = false; clearInterval(t); };
   }, [phase, deadline, orderId]);
 
-  const loadAlternatives = async () => {
-    if (alts) return;
+  // Оценка открывается через 30 минут после подтверждения оплаты — обновляем счётчик без перезагрузки
+  useEffect(() => {
+    if (phase !== 'paid' || feedback) return;
+    const t = setInterval(() => setClock((v) => v + 1), 30000);
+    return () => clearInterval(t);
+  }, [phase, feedback]);
+
+  const feedbackGate = feedbackAccess({
+    waiting_payment_at: waitingPaymentAt || undefined,
+    payment_confirmed_at: paymentConfirmedAt || undefined,
+    feedback: feedback || undefined,
+  });
+
+  const rateMaster = async () => {
+    if (ratingBusy || feedback) return;
+    if (!feedbackGate.ready) { setRatingErr(feedbackGate.reason); return; }
+    if (!rating || !pdConsent) return;
+    setRatingBusy(true);
+    setRatingErr('');
+    const ok = await submitFeedback(orderId, { resolved: true, comment: '', rating });
+    setRatingBusy(false);
+    if (ok) {
+      setFeedback({ resolved: true, comment: '', rating, created_at: new Date().toISOString() });
+    } else {
+      setRatingErr('Не удалось отправить оценку. Попробуйте ещё раз.');
+    }
+  };
+
+  const loadAlternatives = async () => {    if (alts) return;
     try {
       const res = await fetch('/api/masters/ads');
       const ads: MasterAd[] = await res.json();
@@ -190,7 +235,52 @@ export default function MasterOrderStatus({
         </div>
         <h3 className="text-lg font-bold text-zinc-900 mb-2">Оплата получена</h3>
         <p className="text-sm text-zinc-500 mb-1">{currentName ? `Мастер ${currentName} · ` : ''}{serviceName}</p>
-        <p className="text-xs text-zinc-400 mb-6">Спасибо! Через 30 минут в разделе «Отзыв» вы сможете оценить работу.</p>
+        <p className="text-xs text-zinc-400 mb-4">Заказ закрыт — переписка с мастером завершена.</p>
+
+        {feedback ? (
+          <div className="mx-auto max-w-[320px] mb-4 p-4 bg-emerald-50 rounded-2xl">
+            <p className="text-[12px] font-bold text-emerald-700 mb-1.5 text-center">Спасибо за оценку!</p>
+            <div className="flex justify-center gap-1">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <Star key={n} size={18} className={n <= (feedback.rating || 0) ? 'text-amber-400 fill-amber-400' : 'text-zinc-200'} />
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="mx-auto max-w-[320px] mb-4 p-4 bg-zinc-50 rounded-2xl text-left">
+            <p className="text-[12px] font-bold text-zinc-800 mb-2 text-center">Оцените работу мастера</p>
+            <div className="flex justify-center gap-1.5 mb-2">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  disabled={!feedbackGate.ready}
+                  onClick={() => setRating(rating === n ? 0 : n)}
+                  aria-label={`Оценка ${n}`}
+                  className="p-1 active:scale-90 transition-transform disabled:opacity-40"
+                >
+                  <Star size={26} className={n <= rating ? 'text-amber-400 fill-amber-400' : 'text-zinc-200'} />
+                </button>
+              ))}
+            </div>
+            {!feedbackGate.ready && <p className="text-[10px] text-zinc-500 text-center mb-2">{feedbackGate.reason}</p>}
+            {feedbackGate.ready && (
+              <div className="mb-2">
+                <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
+              </div>
+            )}
+            {ratingErr && <p className="text-[10px] text-rose-500 text-center mb-2">{ratingErr}</p>}
+            <button
+              type="button"
+              onClick={() => void rateMaster()}
+              disabled={!feedbackGate.ready || !rating || !pdConsent || ratingBusy}
+              className="w-full py-2.5 rounded-xl bg-zinc-900 text-white text-[12px] font-bold disabled:opacity-30 flex items-center justify-center gap-1.5"
+            >
+              {ratingBusy && <Loader2 size={13} className="animate-spin" />} Отправить оценку
+            </button>
+          </div>
+        )}
+
         <button type="button" onClick={onClose} className="w-full py-3 rounded-2xl bg-[#00BCD4] text-white text-sm font-bold hover:bg-[#0097A7] transition-colors">
           Отлично
         </button>
@@ -322,7 +412,10 @@ export default function MasterOrderStatus({
       </div>
       <h3 className="text-lg font-bold text-zinc-900 mb-2">Ждём ответа мастера</h3>
       <p className="text-sm text-zinc-500 mb-1">{currentName ? `Мастер ${currentName} · ` : ''}{serviceName}</p>
-      <p className="text-xs text-zinc-400 mb-6">Мастер обязан ответить в течение 3 минут.<br />Если занят — предложим других мастеров.</p>
+      <p className="text-xs text-zinc-400 mb-4">Мастер обязан ответить в течение 3 минут.<br />Если занят — предложим других мастеров.</p>
+      <div className="mb-3 text-left">
+        <OrderChat orderId={orderId} />
+      </div>
       <button type="button" onClick={onClose} className="w-full py-3 rounded-2xl bg-zinc-100 text-zinc-600 text-sm font-bold hover:bg-zinc-200 transition-colors">
         Закрыть
       </button>

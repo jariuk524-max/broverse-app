@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useCallback } from 'react';
-import { CheckCircle2, X, Phone, MessageCircle, Zap, Minus, Plus, Truck, ChevronLeft, ShoppingCart } from 'lucide-react';
+import { useState, useCallback, useRef } from 'react';
+import { CheckCircle2, X, Phone, MessageCircle, Zap, Minus, Plus, Truck, ChevronLeft, ShoppingCart, Camera } from 'lucide-react';
 import { createOrderInSupabase } from '@/lib/monolith-bridge';
 import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
@@ -92,6 +92,34 @@ function getAvailableTimeSlots(isToday: boolean): typeof TIME_SLOTS {
   return TIME_SLOTS.filter(slot => slot.startHour >= currentHour);
 }
 
+/** Фото клиента → сжатый JPEG dataURL, чтобы не раздувать metadata заявки */
+function fileToPhoto(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const src = String(reader.result || '');
+      if (!src) { resolve(''); return; }
+      const img = new Image();
+      img.onload = () => {
+        const max = 1280;
+        const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
+        if (scale >= 1 && src.length < 900_000) { resolve(src); return; }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round((img.width || 1) * scale);
+        canvas.height = Math.round((img.height || 1) * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { resolve(src); return; }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
+      };
+      img.onerror = () => resolve(src);
+      img.src = src;
+    };
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function OrderModal({ service, cartItems, onClose }: OrderModalProps) {
   const auth = useClientAuth();
   const items = cartItems && cartItems.length > 0 ? cartItems : [service];
@@ -102,6 +130,8 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [comment, setComment] = useState('');
+  const [photo, setPhoto] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [dateOption, setDateOption] = useState('');
   const [customDate, setCustomDate] = useState('');
   const [timeSlot, setTimeSlot] = useState('');
@@ -165,6 +195,14 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
     setSelectedAddons(prev => prev.includes(id) ? prev.filter(a => a !== id) : [...prev, id]);
   };
 
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const src = await fileToPhoto(file);
+    if (src) setPhoto(src);
+  };
+
   const handleSubmit = useCallback(async () => {
     if (!canSubmit) return; // 152-ФЗ: без согласия отправка запрещена
     // Вход клиента: первый заказ требует телефон + код из бота
@@ -172,6 +210,14 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
     if (!authSession) return;
     const timeLabel = TIME_SLOTS.find(t => t.id === timeSlot)?.label || timeSlot;
     const dateLabel = dateOption === 'custom' ? customDate : dateOptions.find(d => d.id === dateOption)?.label;
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const visitDate = dateOption === 'custom'
+      ? customDate
+      : dateOption === 'tomorrow'
+        ? iso(tomorrow)
+        : dateOption === 'dayafter'
+          ? iso(dayAfter)
+          : iso(today);
     const addons = ADDON_PRODUCTS.filter(p => selectedAddons.includes(p.id)).map(p => p.name).join(', ');
     const toolsList = items.map(i => `${i.name} (${i.price} ₽/день)`).join(', ');
     const created = await createOrderInSupabase({
@@ -196,6 +242,10 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
       cityLat: activeRegion?.lat,
       cityLng: activeRegion?.lng,
       consentAt: new Date().toISOString(),
+      visitDate: isMasterOrder ? visitDate : undefined,
+      visitTime: isMasterOrder ? timeLabel : undefined,
+      visitTimeSlot: isMasterOrder ? timeSlot : undefined,
+      photos: isMasterOrder && photo ? [photo] : undefined,
     });
     if (created) {
       setOrderId(created.id || '');
@@ -223,7 +273,7 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
       createdAt: new Date().toISOString(),
     });
     setSubmitted(true);
-  }, [canSubmit, auth, service.name, service.brand, items, address, dateOption, customDate, timeSlot, rentDays, name, phone, comment, grandTotal, deliveryType, returnType, paymentMethod, selectedAddons, activeCityName, activeCity, activeRegion]);
+  }, [canSubmit, auth, service.name, service.brand, items, address, dateOption, customDate, timeSlot, rentDays, name, phone, comment, photo, grandTotal, deliveryType, returnType, paymentMethod, selectedAddons, activeCityName, activeCity, activeRegion]);
 
   if (submitted) {
     return (
@@ -554,6 +604,34 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
                     <textarea placeholder="Подъезд, этаж, код домофона..." value={comment} onChange={(e) => setComment(e.target.value)}
                       className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-3 text-[15px] outline-none focus:border-[#00BCD4] focus:ring-2 focus:ring-[#00BCD4]/20 transition-all resize-none h-20" />
                   </div>
+                  {isMasterOrder && (
+                    <div>
+                      <label className="text-[11px] font-semibold text-zinc-500 mb-1 block">Фото <span className="text-zinc-300">(необязательно, поможет мастеру оценить работу)</span></label>
+                      <button
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        className="relative w-full h-[120px] rounded-xl border-2 border-dashed border-zinc-200 bg-zinc-50 flex flex-col items-center justify-center gap-1.5 overflow-hidden active:scale-[0.99] transition-transform"
+                      >
+                        {photo ? (
+                          <>
+                            <img src={photo} alt="Фото заявки" className="absolute inset-0 w-full h-full object-cover" />
+                            <span className="absolute bottom-1.5 right-1.5 px-2 py-1 rounded-lg bg-black/55 text-white text-[10px] font-semibold">Заменить</span>
+                          </>
+                        ) : (
+                          <>
+                            <Camera size={22} className="text-zinc-300" />
+                            <span className="text-[11px] font-semibold text-zinc-400">Сделать фото или выбрать файл</span>
+                          </>
+                        )}
+                      </button>
+                      <input ref={photoInputRef} type="file" accept="image/*" capture="environment" onChange={handlePhotoChange} className="hidden" />
+                      {photo && (
+                        <button type="button" onClick={() => setPhoto(null)} className="mt-1 text-[10px] font-semibold text-zinc-400 hover:text-rose-500">
+                          Удалить фото
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 

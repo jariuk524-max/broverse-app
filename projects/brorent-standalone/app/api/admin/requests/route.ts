@@ -17,7 +17,7 @@ function supabase() {
 
 /** Все заявки для админ-вкладок — service role (работает даже если anon-политики закрыты) */
 export async function GET() {
-  const res = await requireAnyRole(['requests', 'feedback', 'overview', 'finance', 'team', 'masters']);
+  const res = await requireAnyRole(['requests', 'feedback', 'overview', 'finance', 'team', 'masters', 'chief']);
   if ('error' in res) return res.error;
   const db = supabase();
   const { data, error } = await db.from('orders').select('*').order('created_at', { ascending: false });

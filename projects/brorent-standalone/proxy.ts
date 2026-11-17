@@ -7,13 +7,16 @@ import { NextResponse, type NextRequest } from 'next/server';
  * открыт; параллельно ставится bv_owner=1 — JS с ней снимает заглушки
  * публичных форм (DevStub), чтобы владелец видел реальные доработки.
  * Всегда открыты: /privacy (152-ФЗ), /coming-soon (сама заглушка),
- * /admin и /chief (свои аутентификации), /api/admin/*,
+ * /api/admin/* (своя аутентификация — admin-mobile и боты),
  * вход клиента и его точки: /api/client-* (в т.ч. Telegram-webhook бота),
   * /api/chat, /api/telegram-notify, /api/order-status, /api/order-chat,
   * /api/browash (галерея «Мои фото» BroWash на лендинге),
   * /api/lessons, /api/chips, /api/search-index — уроки мастеров, подсказки
   * и живой поисковый индекс (тянут кабинет мастеров и поисковая строка),
-  * /api/weather — погода для виджета города на главной.
+  * /api/weather — погода для виджета города на главной,
+  * /api/home-sections — правки карточек 6 разделов (тексты и фото на главной).
+  * Страницы кабинетов (/admin, /chief) закрыты от клиентов: без bv_access
+  * → /coming-soon; владелец входит по личной ссылке ?access=<CODE>.
   */
 const ACCESS_CODE = process.env.SITE_ACCESS_CODE || '0021';
 const ACCESS_COOKIE = 'bv_access';
@@ -46,12 +49,13 @@ const OPEN_API = [
   '/api/search-index',
   '/api/regions',
   '/api/weather',
+  '/api/home-sections',
 ];
 
 function isAlwaysOpen(pathname: string): boolean {
   if (PUBLIC_ALWAYS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
-  if (pathname === '/admin' || pathname.startsWith('/admin/')) return true;
-  if (pathname === '/chief' || pathname.startsWith('/chief/')) return true;
+  // Кабинеты (/admin, /chief) и /leader — закрыты для клиентов: проходят
+  // только владельцы с bv_access (личная ссылка ?access=<CODE>)
   if (pathname.startsWith('/api/admin')) return true;
   if (OPEN_API.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
   return false;

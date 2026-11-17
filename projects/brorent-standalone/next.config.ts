@@ -12,6 +12,12 @@ const SECURITY_HEADERS = [
 
 const nextConfig: NextConfig = {
   allowedDevOrigins: ["192.168.1.66", "localhost", "127.0.0.1"],
+  // Схемы метро читаются с диска в /api/map/metro/[city] — путь динамический,
+  // поэтому явно включаем их в serverless-бандл (иначе на Vercel 404)
+  outputFileTracingIncludes: {
+    '/api/map/metro/[city]': ['./config/metro/**/*.geojson'],
+    '/api/map/worker': ['./node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs'],
+  },
   async headers() {
     return [
       {

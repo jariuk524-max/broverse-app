@@ -7,7 +7,7 @@ import {
   LogOut, User, History, Plus, BarChart3, ListTodo, LayoutGrid,
   ChevronUp, ChevronDown, ChevronRight, Send, Search, Square, CheckSquare, X, Paperclip,
   Eye, RefreshCw, KeyRound, Users, GripVertical, Trash2, Camera, ImagePlus, Sparkles, Globe,
-  GraduationCap, Lightbulb, MapPin,
+  GraduationCap, Lightbulb, MapPin, TriangleAlert,
 } from 'lucide-react';
 import {
   listServiceRequests, getRequestSnapshot,
@@ -22,6 +22,7 @@ import OrderHistoryCard, { type StoredOrder, type OrderSnapshot, statusKeyFromSn
 import HintsTab from '@/components/admin/HintsTab';
 import LessonsTab from '@/components/admin/LessonsTab';
 import RegionsTab from '@/components/admin/RegionsTab';
+import OrdersMap from '@/components/admin/OrdersMap';
 import { Onest } from 'next/font/google';
 
 const onest = Onest({ subsets: ['latin', 'cyrillic'], display: 'swap' });
@@ -35,11 +36,12 @@ type Session = {
   avatar_url?: string | null;
 };
 
-type TabId = 'overview' | 'orders' | 'chat' | 'tasks' | 'promos' | 'finance' | 'masters' | 'feedback' | 'catalog' | 'mirror' | 'hints' | 'lessons' | 'regions' | 'audit' | 'team' | 'links';
+type TabId = 'overview' | 'orders' | 'map' | 'chat' | 'tasks' | 'promos' | 'finance' | 'masters' | 'feedback' | 'catalog' | 'mirror' | 'hints' | 'lessons' | 'regions' | 'audit' | 'team' | 'links';
 
 const TABS: { id: TabId; label: string; role: string | null }[] = [
   { id: 'overview', label: 'Обзор', role: null },
   { id: 'orders', label: 'Заявки', role: 'requests' },
+  { id: 'map', label: 'Карта', role: null },
   { id: 'chat', label: 'Чат', role: null },
   { id: 'tasks', label: 'Задачи', role: 'tasks' },
   { id: 'promos', label: 'Акции', role: 'tasks' },
@@ -57,7 +59,7 @@ const TABS: { id: TabId; label: string; role: string | null }[] = [
 ];
 
 /** Руководящие разделы — только в кабинете руководителя (/chief) */
-const CHIEF_ONLY: TabId[] = ['team', 'audit', 'links', 'hints', 'lessons', 'regions'];
+const CHIEF_ONLY: TabId[] = ['team', 'audit', 'links', 'hints', 'lessons', 'regions', 'map'];
 
 /** Доступ в кабинет руководителя: сам руководитель (admin) или кому он поделился (роль chief) */
 const hasChiefAccess = (s: { login: string; roles: string[] }): boolean =>
@@ -65,7 +67,7 @@ const hasChiefAccess = (s: { login: string; roles: string[] }): boolean =>
 
 /** Разделы навигации сгруппированы — проще понять, где рабочее, где управление */
 const TAB_GROUPS: { label: string; ids: TabId[] }[] = [
-  { label: 'Работа', ids: ['orders', 'chat', 'tasks', 'promos', 'finance'] },
+  { label: 'Работа', ids: ['orders', 'map', 'chat', 'tasks', 'promos', 'finance'] },
   { label: 'Контент', ids: ['catalog', 'mirror', 'masters', 'feedback', 'hints', 'lessons'] },
   { label: 'Управление', ids: ['regions', 'team', 'audit', 'links'] },
 ];
@@ -74,6 +76,7 @@ const TAB_GROUPS: { label: string; ids: TabId[] }[] = [
 const TAB_DESC: Record<TabId, string> = {
   overview: 'Быстрая сводка проекта и переходы во все разделы',
   orders: 'Заявки со всех 6 сайтов: принять, отклонить, статусы и контакты',
+  map: 'Все текущие заказы на карте: кто взял в работу, сумма и контакты',
   chat: 'Единые треды: сотрудники, клиенты, мастера и поддержка',
   tasks: 'Задачи и поручения мастерам, их статусы',
   promos: 'Рекламные акции-плашки на карте заказов мастеров',
@@ -558,7 +561,7 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
               setTab('chat');
             }}
           />
-        ) : tab === 'overview' ? (chief ? <OverviewTab session={session} onOpenTab={setTab} /> : <MyCabinetTab session={session} onOpenTab={setTab} onAskLocked={setLockedTab} onEditProfile={() => setShowProfile(true)} onOpenSupport={() => setSupportOpen(true)} chief={chief} />) : tab === 'orders' ? <OrdersTab /> : tab === 'chat' ? <ChatTab session={session} /> : tab === 'tasks' ? <TasksTab /> : tab === 'promos' ? <PromosTab /> : tab === 'finance' ? <FinanceTab /> : tab === 'masters' ? <MastersTab /> : tab === 'feedback' ? <FeedbackTab /> : tab === 'catalog' ? <CatalogTab /> : tab === 'mirror' ? <MirrorTab /> : tab === 'hints' ? <HintsTab /> : tab === 'lessons' ? <LessonsTab /> : tab === 'regions' ? <RegionsTab /> : tab === 'team' ? <TeamTab session={session} /> : tab === 'links' ? <LinksTab /> : <AuditTab />}
+        ) : tab === 'overview' ? (chief ? <OverviewTab session={session} onOpenTab={setTab} /> : <MyCabinetTab session={session} onOpenTab={setTab} onAskLocked={setLockedTab} onEditProfile={() => setShowProfile(true)} onOpenSupport={() => setSupportOpen(true)} chief={chief} />) : tab === 'orders' ? <OrdersTab /> : tab === 'map' ? <OrdersMap chief={chief} /> : tab === 'chat' ? <ChatTab session={session} /> : tab === 'tasks' ? <TasksTab /> : tab === 'promos' ? <PromosTab /> : tab === 'finance' ? <FinanceTab /> : tab === 'masters' ? <MastersTab /> : tab === 'feedback' ? <FeedbackTab /> : tab === 'catalog' ? <CatalogTab /> : tab === 'mirror' ? <MirrorTab /> : tab === 'hints' ? <HintsTab /> : tab === 'lessons' ? <LessonsTab /> : tab === 'regions' ? <RegionsTab /> : tab === 'team' ? <TeamTab session={session} /> : tab === 'links' ? <LinksTab /> : <AuditTab />}
       </main>
 
       <SupportChat open={supportOpen} onClose={() => setSupportOpen(false)} session={session} />
@@ -815,6 +818,15 @@ function OrdersTab() {
                       · {UNLOCK_DIR_LABEL[meta.unlock_direction] || meta.unlock_direction}
                     </span>
                   )}
+                  {meta.rating_penalty && (
+                    <span
+                      className="mt-1 ml-1 inline-flex items-center gap-1 rounded-lg bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-600"
+                      title="Мастер отменил взятый заказ — штраф фиксируется в статистике руководителя"
+                    >
+                      <TriangleAlert size={10} />
+                      Штраф рейтинга{meta.cancel_reason ? ` · ${meta.cancel_reason}` : ''}
+                    </span>
+                  )}
                 </div>
                 <span className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold ${ADMIN_STATUS_COLOR[o.status] || 'bg-zinc-100 text-zinc-500'}`}>
                   {STATUS_LABEL[o.status] || o.status}
@@ -849,11 +861,23 @@ function OrdersTab() {
                 {meta.description && <Row label="📝 Описание" value={meta.description} />}
                 {meta.comment && <Row label="💬 Комментарий" value={meta.comment} />}
                 {meta.decline_reason && <Row label="🚫 Причина отклонения" value={meta.decline_reason} />}
-                {meta.photo && (
-                  <div className="pt-1">
-                    <img src={meta.photo} alt="Фото заявки" className="w-full max-h-48 object-cover rounded-xl" />
-                  </div>
-                )}
+                {(() => {
+                  const photos = Array.isArray(meta.photos) && meta.photos.length > 0
+                    ? meta.photos
+                    : Array.isArray(meta.client_photos) && meta.client_photos.length > 0
+                      ? meta.client_photos
+                      : meta.photo ? [meta.photo] : [];
+                  if (photos.length === 0) return null;
+                  return (
+                    <div className="pt-1 grid grid-cols-2 gap-1.5">
+                      {photos.slice(0, 6).map((src, i) => (
+                        <a key={`${i}-${src.slice(0, 16)}`} href={src} target="_blank" rel="noreferrer">
+                          <img src={src} alt={`Фото заявки ${i + 1}`} className="w-full max-h-48 object-cover rounded-xl" />
+                        </a>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
 
               {!selectMode && (
@@ -1471,7 +1495,7 @@ function AuditTab() {
 /* ────────────────────────── МОЙ КАБИНЕТ (сотрудник) ────────────────────────── */
 
 const TAB_ICONS: Record<TabId, React.ComponentType<{ size?: number; className?: string }>> = {
-  overview: BarChart3, orders: Package, chat: MessageSquare, tasks: ListTodo,
+  overview: BarChart3, orders: Package, map: MapPin, chat: MessageSquare, tasks: ListTodo,
   promos: Sparkles,
   finance: History, masters: Star, feedback: Star, catalog: ImageIcon,
   mirror: LayoutGrid, hints: Lightbulb, lessons: GraduationCap, regions: MapPin,
@@ -3200,6 +3224,13 @@ function MirrorTab() {
   const [lpItem, setLpItem] = useState<HomeItem | null>(null);
   const [browashPhotos, setBrowashPhotos] = useState<string[] | null>(null);
   const [bsUploading, setBsUploading] = useState(false);
+  // Карточки 6 разделов главной (тексты + фото)
+  const [sections, setSections] = useState<Record<string, { label?: string; tagline?: string; desc?: string; chips?: string[]; image?: string }> | null>(null);
+  const [secEdit, setSecEdit] = useState<string | null>(null);
+  const [secForm, setSecForm] = useState({ label: '', tagline: '', desc: '', chips: '', image: '' });
+  const [secBusy, setSecBusy] = useState(false);
+  const [secUploading, setSecUploading] = useState(false);
+  const secFileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     const res = await fetch('/api/admin/catalog');
@@ -3219,6 +3250,96 @@ function MirrorTab() {
   }, []);
 
   useEffect(() => { loadBrowash(); }, [loadBrowash]);
+
+  // Правки карточек 6 разделов главной клиента
+  useEffect(() => {
+    fetch('/api/home-sections')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setSections(d && typeof d === 'object' && !Array.isArray(d) ? d : {}))
+      .catch(() => setSections({}));
+  }, []);
+
+  const openSecEdit = (id: string) => {
+    const e = sections?.[id] || {};
+    setSecEdit(id);
+    setSecForm({
+      label: e.label || '',
+      tagline: e.tagline || '',
+      desc: e.desc || '',
+      chips: (e.chips || []).join(', '),
+      image: e.image || '',
+    });
+  };
+
+  const uploadSecPhoto = async (file: File) => {
+    if (!secEdit) return;
+    setSecUploading(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result as string);
+        r.onerror = reject;
+        r.readAsDataURL(file);
+      });
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domainId: 'sections', type: 'section-photo', serviceName: secEdit, data: dataUrl }),
+      });
+      const json = await res.json();
+      if (json.path) setSecForm((f) => ({ ...f, image: json.path }));
+    } finally {
+      setSecUploading(false);
+    }
+  };
+
+  const saveSection = async () => {
+    if (!secEdit) return;
+    setSecBusy(true);
+    try {
+      const chips = secForm.chips.split(',').map((s) => s.trim()).filter(Boolean);
+      const r = await fetch('/api/home-sections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: secEdit,
+          fields: {
+            label: secForm.label.trim(),
+            tagline: secForm.tagline.trim(),
+            desc: secForm.desc.trim(),
+            chips,
+            image: secForm.image,
+          },
+        }),
+      });
+      const json = await r.json();
+      if (r.ok) {
+        setSections(json.sections || {});
+        setSecEdit(null);
+      }
+    } finally {
+      setSecBusy(false);
+    }
+  };
+
+  const resetSection = async () => {
+    if (!secEdit) return;
+    setSecBusy(true);
+    try {
+      const r = await fetch('/api/home-sections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: secEdit, fields: null }),
+      });
+      const json = await r.json();
+      if (r.ok) {
+        setSections(json.sections || {});
+        setSecEdit(null);
+      }
+    } finally {
+      setSecBusy(false);
+    }
+  };
 
   // Услуги главной клиентской страницы — как их видит клиент (/api/services + BroGarden)
   useEffect(() => {
@@ -3670,6 +3791,35 @@ function MirrorTab() {
         )}
       </div>
 
+      {/* Рекомендации по фото — справка откуда и как вставлять готовые снимки */}
+      <div className="mb-3 bg-gradient-to-br from-[#EBF3FF] to-white rounded-[20px] border border-[#4285F4]/15 p-3.5">
+        <div className="flex items-center gap-2 mb-1.5">
+          <span className="w-7 h-7 rounded-lg bg-[#4285F4] flex items-center justify-center shrink-0">
+            <ImageIcon size={14} className="text-white" />
+          </span>
+          <p className="text-[12px] font-bold text-zinc-900">Фото для карточек — рекомендации по размерам</p>
+        </div>
+        <ul className="space-y-1 text-[11px] text-zinc-600 leading-snug">
+          <li>
+            <b className="text-zinc-900">Карточка раздела 6 сайтов (фото занимает всё окно, описание поверх):</b>{' '}
+            1600×1600 px (1:1), минимум 1080×1080 — одинаково впишется на телефоне и десктопе, кадр обрезается по центру.
+          </li>
+          <li>
+            <b className="text-zinc-900">Описание ляжет поверх снимка:</b>{' '}
+            оставляйте нижнюю треть фото спокойной — без лиц, логотипов и мелких деталей в этом месте.
+          </li>
+          <li>
+            <b className="text-zinc-900">Карточка услуги в каталоге (соотношение 16:10):</b>{' '}
+            1600×1000 px, минимум 800×500.
+          </li>
+          <li>
+            <b className="text-zinc-900">Формат:</b>{' '}
+            JPEG или WebP, sRGB, до 400 КБ, без водяных знаков. Фото загружается здесь — клиент видит его сразу,
+            везде на сайтах используем готовые снимки из админки.
+          </li>
+        </ul>
+      </div>
+
       {view === 'list' && (
       <div className="space-y-2.5">
         {ordered.map((s, idx) => {
@@ -3851,16 +4001,54 @@ function MirrorTab() {
           <div className="w-9 h-9 rounded-2xl bg-zinc-900 flex items-center justify-center shrink-0">
             <span className="text-white font-black text-sm">B</span>
           </div>
-          <div className="flex-1 min-w-0">
-            <h2 className="text-[15px] font-bold text-zinc-900">Все услуги BroVerse</h2>
-            <p className="text-[11px] text-zinc-400">
-              {homeItems === null ? 'Загрузка главной…' : `${shownHome.length} услуг · главная клиента`}
-              {homeSaving ? ' · сохраняем…' : ''}
-            </p>
+            <div className="flex-1 min-w-0">
+              <h2 className="text-[15px] font-bold text-zinc-900">Все услуги BroVerse</h2>
+              <p className="text-[11px] text-zinc-400">
+                {homeItems === null ? 'Загрузка главной…' : `${shownHome.length} услуг · главная клиента`}
+                {homeSaving ? ' · сохраняем…' : ''}
+              </p>
+            </div>
           </div>
-        </div>
 
-        {homeItems !== null && (
+          {/* Карточки разделов (6 сайтов) — фото и тексты главной */}
+          <div className="mb-4">
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-[12px] font-bold text-zinc-900">Карточки разделов (6 сайтов)</p>
+              <p className="text-[10px] text-zinc-400">фото 1600×1600 · описание поверх</p>
+            </div>
+            {sections === null ? (
+              <p className="text-[11px] text-zinc-400">Загрузка…</p>
+            ) : (
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                {['build', 'wash', 'frame', 'move', 'rent', 'garden'].map((id) => {
+                  const e = sections[id];
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => openSecEdit(id)}
+                      className="relative aspect-square rounded-xl overflow-hidden bg-zinc-900 active:scale-95 transition-transform"
+                      title={`Правка карточки ${DOMAIN_LABEL[id] || id}`}
+                    >
+                      {e?.image ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img src={e.image} alt="" className="absolute inset-0 w-full h-full object-cover" />
+                      ) : (
+                        <span className="absolute inset-0 flex items-center justify-center text-[9px] font-black text-white/80 text-center px-1">
+                          {DOMAIN_LABEL[id] || id}
+                        </span>
+                      )}
+                      <span className="absolute bottom-1 left-1 right-1 py-0.5 rounded bg-black/60 text-[8px] font-bold text-white text-center">
+                        {e ? 'правлено' : 'править'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {homeItems !== null && (
         <>
           <div className="flex gap-1.5 overflow-x-auto pb-3 mb-4 -mx-1 px-1">
             <button
@@ -3994,6 +4182,100 @@ function MirrorTab() {
               >
                 Отмена
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Правка карточки раздела (6 сайтов): фото + тексты */}
+        {secEdit && (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4" onClick={() => setSecEdit(null)}>
+            <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" />
+            <div className="relative w-full max-w-[400px] bg-white rounded-[24px] shadow-2xl max-h-[85vh] overflow-y-auto anim-sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between p-4 border-b border-zinc-100 sticky top-0 bg-white">
+                <div>
+                  <p className="text-[13px] font-bold text-zinc-900">Карточка раздела</p>
+                  <p className="text-[11px] text-zinc-400">{DOMAIN_LABEL[secEdit] || secEdit}</p>
+                </div>
+                <button type="button" onClick={() => setSecEdit(null)} className="w-8 h-8 rounded-full bg-zinc-100 flex items-center justify-center text-zinc-500">
+                  <X size={15} />
+                </button>
+              </div>
+              <div className="p-4 space-y-3">
+                <div>
+                  <label className="text-[10px] font-bold text-zinc-600 uppercase tracking-wider block mb-1">Фото (1600×1600, описание поверх)</label>
+                  <div className="flex gap-2.5 items-center">
+                    <div className="w-20 h-20 rounded-xl overflow-hidden bg-zinc-100 shrink-0 border border-zinc-200">
+                      {secForm.image ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img src={secForm.image} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="w-full h-full flex items-center justify-center text-[9px] font-bold text-zinc-400 text-center px-1">без фото</span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => secFileRef.current?.click()}
+                        disabled={secUploading}
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-zinc-200 text-[11px] font-semibold text-zinc-600 active:scale-95 transition-transform disabled:opacity-40"
+                      >
+                        {secUploading ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} Загрузить фото
+                      </button>
+                      {secForm.image && (
+                        <button
+                          type="button"
+                          onClick={() => setSecForm((f) => ({ ...f, image: '' }))}
+                          className="px-3 py-2 rounded-xl bg-zinc-50 text-[11px] font-semibold text-zinc-500 active:scale-95 transition-transform"
+                        >
+                          Убрать фото
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    ref={secFileRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadSecPhoto(f); e.target.value = ''; }}
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-zinc-600 uppercase tracking-wider block mb-1">Название (пусто — из кода)</label>
+                  <input value={secForm.label} onChange={(e) => setSecForm((f) => ({ ...f, label: e.target.value }))} className={INPUT} placeholder={DOMAIN_LABEL[secEdit] || ''} />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-zinc-600 uppercase tracking-wider block mb-1">Подзаголовок</label>
+                  <input value={secForm.tagline} onChange={(e) => setSecForm((f) => ({ ...f, tagline: e.target.value }))} className={INPUT} />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-zinc-600 uppercase tracking-wider block mb-1">Описание</label>
+                  <textarea rows={3} value={secForm.desc} onChange={(e) => setSecForm((f) => ({ ...f, desc: e.target.value }))} className={`${INPUT} resize-none`} />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-zinc-600 uppercase tracking-wider block mb-1">Чипсы через запятую</label>
+                  <input value={secForm.chips} onChange={(e) => setSecForm((f) => ({ ...f, chips: e.target.value }))} className={INPUT} placeholder="От 350 ₽, Выезд от 1 ч" />
+                </div>
+                <p className="text-[10px] text-zinc-400 leading-snug">Пустые поля возвращают тексты из кода. Размеры фото — в рекомендации выше.</p>
+              </div>
+              <div className="p-4 border-t border-zinc-100 flex gap-2 sticky bottom-0 bg-white">
+                <button
+                  type="button"
+                  onClick={() => void resetSection()}
+                  disabled={secBusy}
+                  className="px-3 py-2.5 rounded-xl bg-zinc-100 text-[12px] font-bold text-zinc-600 active:scale-95 transition-transform disabled:opacity-40"
+                >
+                  Сбросить
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void saveSection()}
+                  disabled={secBusy}
+                  className="flex-1 py-2.5 rounded-xl bg-zinc-900 text-white text-[12px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform disabled:opacity-40"
+                >
+                  {secBusy ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Сохранить
+                </button>
+              </div>
             </div>
           </div>
         )}

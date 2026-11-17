@@ -36,6 +36,12 @@ export async function createOrderInSupabase(payload: {
   cityLng?: number;
   /** 152-ФЗ: момент согласия пользователя (форма без галочки не отправляется) */
   consentAt?: string;
+  /** выбранный клиентом визит — для тайминга и контроля опозданий */
+  visitDate?: string;
+  visitTime?: string;
+  visitTimeSlot?: string;
+  /** фото от клиента (dataURL) — мастер видит их в карточке заказа до принятия */
+  photos?: string[];
 }) {
   const { data, error } = await getSupabase()
     .from('orders')
@@ -63,6 +69,12 @@ export async function createOrderInSupabase(payload: {
           : {}),
         ...(payload.consentAt
           ? { consent: { personal_data: true, cookies: true, at: payload.consentAt } }
+          : {}),
+        ...(payload.visitDate ? { visit_date: payload.visitDate } : {}),
+        ...(payload.visitTime ? { visit_time: payload.visitTime } : {}),
+        ...(payload.visitTimeSlot ? { visit_time_slot: payload.visitTimeSlot } : {}),
+        ...(payload.photos?.length
+          ? { photos: payload.photos.filter(Boolean).slice(0, 6), photo: payload.photos[0] }
           : {}),
       },
     })

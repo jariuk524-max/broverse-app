@@ -21,15 +21,23 @@ export type ServiceRequest = {
   id: string;
   created_at: string;
   service_name: string;
+  /** координаты заказа из формы клиента (центр города + смещение) */
+  lat?: number | null;
+  lng?: number | null;
   client_name: string;
   client_phone: string;
   address: string;
   status: RequestStatus;
   metadata: {
     photo?: string | null;
+    /** несколько фото от клиента (прямая заявка мастеру / модерация) */
+    photos?: string[];
+    client_photos?: string[];
     description?: string;
     proposed_price?: string;
     domain?: string;
+    /** служебная заявка «уведомить о запуске города» — не показываем в карте заказов */
+    region_notify?: boolean;
     /** регион заявки из справочника «Города» кабинета руководителя */
     city?: string;
     city_id?: string;
@@ -67,6 +75,24 @@ export type ServiceRequest = {
     waiting_payment_at?: string;
     /** финансы: время нажатия мастером «Оплату получил» — от него идут 30 минут до отзыва */
     payment_confirmed_at?: string;
+    /** взятие заказа мастером — начало таймера «в работе» */
+    accepted_at?: string;
+    /** клиент выбрал дату визита (YYYY-MM-DD, Москва) */
+    visit_date?: string;
+    /** интервал визита: «12:00 — 15:00» */
+    visit_time?: string;
+    /** id слота визита: «12-15» (fallback, если нет visit_time) */
+    visit_time_slot?: string;
+    /** отмена взятого заказа мастером (cancelLead в кабинете): причина/кто/когда */
+    cancel_reason?: string;
+    cancelled_by?: string;
+    cancelled_at?: string;
+    /** штраф рейтинга за отмену — фиксируется в статистике руководителя */
+    rating_penalty?: boolean;
+    rating_penalty_at?: string;
+    /** заказ отменён — вернулся в общий пул, ждёт рематча */
+    declined_by?: string;
+    rematch_agreed?: boolean;
   } | null;
 };
 
@@ -237,6 +263,10 @@ export async function getRequestSnapshot(id: string): Promise<{
   finalPrice: number | null;
   masterRequisites: { card?: string; account?: string; sbp?: string } | null;
   paymentConfirmedAt: string | null;
+  /** Работа завершена (ждём оплату) — от этой метки также считается пауза до отзыва */
+  waitingPaymentAt: string | null;
+  /** Отзыв клиента, если уже оставлен */
+  feedback: OrderFeedback | null;
 } | null> {
   try {
     const res = await fetch(`/api/order-status?id=${encodeURIComponent(id)}`, { cache: 'no-store' });

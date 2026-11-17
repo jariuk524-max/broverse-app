@@ -15,6 +15,8 @@ function formatAt(iso: string): string {
 export default function OrderChat({ orderId, preview }: { orderId?: string; preview?: boolean }) {
   const [open, setOpen] = useState(!!preview);
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
+  const [locked, setLocked] = useState(false);
+  const [err, setErr] = useState('');
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -28,7 +30,10 @@ export default function OrderChat({ orderId, preview }: { orderId?: string; prev
       try {
         const res = await fetch(`/api/order-chat?order_id=${encodeURIComponent(orderId)}`, { cache: 'no-store' });
         const data = await res.json();
-        if (alive && Array.isArray(data.messages)) setMsgs(data.messages);
+        if (alive && Array.isArray(data.messages)) {
+          setMsgs(data.messages);
+          setLocked(Boolean(data.locked));
+        }
       } catch { /* сеть недоступна — попробуем на следующем тике */ }
     };
     tick();
@@ -37,13 +42,24 @@ export default function OrderChat({ orderId, preview }: { orderId?: string; prev
   }, [open, orderId]);
 
   useEffect(() => {
+    if (open || !orderId) return;
+    let alive = true;
+    fetch(`/api/order-chat?order_id=${encodeURIComponent(orderId)}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((data) => { if (alive) setLocked(Boolean(data?.locked)); })
+      .catch(() => { /* офлайн — статус узнаем при открытии */ });
+    return () => { alive = false; };
+  }, [open, orderId]);
+
+  useEffect(() => {
     if (open) bottomRef.current?.scrollIntoView({ block: 'end' });
   }, [msgs.length, open]);
 
   const send = async () => {
     const value = text.trim();
-    if (!value || sending || !orderId) return;
+    if (!value || sending || !orderId || locked) return;
     setSending(true);
+    setErr('');
     try {
       const res = await fetch('/api/order-chat', {
         method: 'POST',
@@ -54,6 +70,10 @@ export default function OrderChat({ orderId, preview }: { orderId?: string; prev
       if (res.ok && Array.isArray(data.messages)) {
         setMsgs(data.messages);
         setText('');
+      } else if (res.status === 423 || data?.locked) {
+        setLocked(true);
+      } else {
+        setErr(data?.error || 'Не удалось отправить сообщение');
       }
     } catch { /* текст оставляем — отправите повторно */ }
     setSending(false);
@@ -63,6 +83,13 @@ export default function OrderChat({ orderId, preview }: { orderId?: string; prev
   if (!orderId) return null;
 
   if (!open) {
+    if (locked) {
+      return (
+        <div className="w-full py-2.5 bg-zinc-50 border border-zinc-200 text-zinc-400 rounded-2xl text-[12px] font-bold text-center">
+          Переписка закрыта — заказ завершён
+        </div>
+      );
+    }
     return (
       <button
         type="button"
@@ -78,8 +105,8 @@ export default function OrderChat({ orderId, preview }: { orderId?: string; prev
     <div className="bg-zinc-50 rounded-2xl border border-zinc-100 overflow-hidden">
       <div className="flex items-center justify-between px-3 py-2 border-b border-zinc-100">
         <div className="flex items-center gap-1.5">
-          <MessageCircle size={13} className="text-[#00BCD4]" />
-          <p className="text-[11px] font-bold text-zinc-700">Чат с мастером</p>
+          <MessageCircle size={13} className={locked ? 'text-zinc-400' : 'text-[#00BCD4]'} />
+          <p className="text-[11px] font-bold text-zinc-700">{locked ? 'Чат закрыт' : 'Чат с мастером'}</p>
         </div>
         {!preview && (
           <button type="button" onClick={() => setOpen(false)} className="p-1 text-zinc-400 active:scale-90">
@@ -91,7 +118,7 @@ export default function OrderChat({ orderId, preview }: { orderId?: string; prev
       <div className="max-h-44 overflow-y-auto px-3 py-2 space-y-1.5">
         {msgs.length === 0 && (
           <p className="text-[10px] text-zinc-400 text-center py-2">
-            {preview ? 'Сообщений пока нет' : 'Напишите мастеру — сообщение появится в его кабинете по заявке'}
+            {locked ? 'Сообщений нет — заказ закрыт' : preview ? 'Сообщений пока нет' : 'Напишите мастеру — сообщение появится в его кабинете по заявке'}
           </p>
         )}
         {msgs.map((m) => (
@@ -111,7 +138,7 @@ export default function OrderChat({ orderId, preview }: { orderId?: string; prev
         <div ref={bottomRef} />
       </div>
 
-        {!preview && (
+        {!preview && !locked && (
           <div className="flex items-center gap-2 px-2.5 pb-2.5">
             <input
               ref={inputRef}
@@ -133,6 +160,13 @@ export default function OrderChat({ orderId, preview }: { orderId?: string; prev
             </button>
           </div>
         )}
+        {locked && (
+          <div className="px-3 pb-3 pt-2 border-t border-zinc-100 bg-amber-50/60">
+            <p className="text-[10px] font-bold text-zinc-600 text-center">Заказ закрыт — переписка недоступна</p>
+            <p className="text-[10px] text-zinc-500 text-center mt-0.5">Поставьте оценку мастеру в разделе «Отзыв»</p>
+          </div>
+        )}
+        {err && <p className="px-3 pb-2 text-[10px] text-rose-500 text-center">{err}</p>}
     </div>
   );
 }

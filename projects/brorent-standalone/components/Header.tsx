@@ -2,10 +2,11 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import Link from 'next/link';
-import { Sparkles, History, X, ArrowLeft, Phone, MessageCircle, ShieldCheck, Star } from 'lucide-react';
+import { Sparkles, History, X, ArrowLeft, Phone, MessageCircle, Star } from 'lucide-react';
 import OrderModal, { type OrderServiceItem } from '@/components/OrderModal';
 import FeedbackModal from '@/components/FeedbackModal';
 import OrderHistoryCard, { type StoredOrder, type OrderSnapshot } from '@/components/OrderHistoryCard';
+import TimeWeatherPill from '@/components/TimeWeatherPill';
 import { getRequestSnapshot } from '@/lib/requests';
 
 function getOrders(): StoredOrder[] {
@@ -72,13 +73,14 @@ export default function Header() {
   return (
     <>
       <div className="relative mx-auto max-w-2xl px-4 sm:px-5 pt-4 sm:pt-5 pb-4 sm:pb-5">
-        <div className="rounded-[28px] sm:rounded-[32px] bg-white border border-zinc-100 shadow-[0_2px_20px_rgba(0,0,0,0.04)] overflow-hidden">
-          <div className="bg-gradient-to-br from-zinc-50 via-white to-zinc-50 px-5 pt-6 pb-5 sm:px-8 sm:pt-8 sm:pb-6">
+        <div className="rounded-[28px] sm:rounded-[32px] bg-white border border-zinc-100 shadow-[0_2px_20px_rgba(0,0,0,0.04)]">
+          <div className="rounded-[28px] sm:rounded-[32px] overflow-hidden bg-gradient-to-br from-zinc-50 via-white to-zinc-50 px-5 pt-6 pb-5 sm:px-8 sm:pt-8 sm:pb-6">
             <div className="flex items-center gap-2 mb-4">
               <span className="h-2 w-2 rounded-full bg-[#4285F4]" />
               <span className="h-2 w-2 rounded-full bg-[#EA4335]" />
               <span className="h-2 w-2 rounded-full bg-[#FBBC05]" />
               <span className="h-2 w-2 rounded-full bg-[#34A853]" />
+              <span className="ml-auto"><TimeWeatherPill /></span>
             </div>
 
             <div className="flex items-center gap-3 mb-3">
@@ -112,10 +114,6 @@ export default function Header() {
               <Link href="/chat"
                 className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-zinc-100 text-zinc-600 text-[13px] font-bold hover:bg-zinc-200 active:scale-95 transition-all">
                 <MessageCircle size={14} /> Чат
-              </Link>
-              <Link href="/admin" aria-label="Админ-панель" title="Админ-панель"
-                className="flex items-center justify-center w-10 h-10 rounded-full bg-zinc-100 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-600 active:scale-95 transition-all">
-                <ShieldCheck size={16} />
               </Link>
             </div>
           </div>

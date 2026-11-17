@@ -7,8 +7,8 @@ import SmartSearch from '@/components/SmartSearch';
 import OrderModal, { type OrderServiceItem } from '@/components/OrderModal';
 import RequestModal from '@/components/RequestModal';
 import AssistWidget from '@/components/AssistWidget';
-import CityWidget from '@/components/CityWidget';
-import { ChevronRight, Shield, Star, Clock, CheckCircle2, Wrench, Phone } from 'lucide-react';
+import CityMetaLine from '@/components/CityMetaLine';
+import { ChevronRight, Shield, Star, Clock, CheckCircle2, Wrench, Phone, Sparkles } from 'lucide-react';
 import { masterAdFallbackImage, type MasterAd } from '@/lib/master-ads';
 import { useCityId, masterInCity } from '@/lib/city';
 import { useRegions } from '@/lib/use-regions';
@@ -115,27 +115,41 @@ function BroVerseLogo({ className = '' }: { className?: string }) {
   return (<svg viewBox="0 0 40 40" fill="none" className={className}><rect width="40" height="40" rx="12" fill="#18181b" /><path d="M10 12h4l4 8 4-8h4v16h-3.5v-10l-4.5 8-4.5-8v10H10V12z" fill="#fff" /><circle cx="32" cy="14" r="3" fill="#34A853" /><circle cx="32" cy="14" r="1.5" fill="#fff" /></svg>);
 }
 
-const CATEGORIES = [
-  { id: 'wash', label: 'BroWash', tagline: 'Химчистка как искусство', desc: 'Диваны, матрасы, ковры и салоны авто — глубокая чистка с выездом', color: '#4285F4', bg: '#EBF3FF', chips: ['От 350 ₽', 'Выезд от 1 ч'] },
-  { id: 'build', label: 'BroBuild', tagline: 'Дом починим под ключ', desc: 'Ремонт квартир, сантехника, электрика и бытовая техника', color: '#EA4335', bg: '#FDECEA', chips: ['Смета за 15 мин', 'Гарантия'] },
-  { id: 'frame', label: 'BroFrame', tagline: 'Живая электроника', desc: 'Экраны смартфонов, ноутбуки, роботы и сетевое оборудование', color: '#FBBC05', bg: '#FEF7E0', chips: ['Ремонт от 30 мин', 'Оригинальные детали'] },
-  { id: 'move', label: 'BroMove', tagline: 'Переезд без хлопот', desc: 'Квартирные и офисные переезды, сборка мебели, грузоперевозки', color: '#34A853', bg: '#E8F5E9', chips: ['Подача от 1 ч', 'Экипаж 2+'] },
-  { id: 'rent', label: 'BroRent', tagline: 'Инструмент напрокат', desc: 'Профессиональный инструмент и техника посуточно с доставкой', color: '#00BCD4', bg: '#E0F7FA', chips: ['От 500 ₽/день', 'Доставка'] },
-  { id: 'garden', label: 'BroGarden', tagline: 'Всё зелёное — у нас', desc: 'Озеленение, стрижка газонов и уборка снега на участке', color: '#16A34A', bg: '#E7F6EC', chips: ['Сезон 24/7', 'Участок под ключ'] },
+type CategoryCard = {
+  id: string;
+  label: string;
+  tagline: string;
+  desc: string;
+  color: string;
+  bg: string;
+  chips: string[];
+  /** PNG-маскот бренда (вырезанный человек, прозрачный фон) — рисуется в правом нижнем углу карточки */
+  mascot?: string;
+  /** Готовая карточка-обложка (название и текст уже в снимке) — без текстового наложения */
+  art?: string;
+};
+
+const CATEGORIES: CategoryCard[] = [
+  { id: 'wash', label: 'BroWash', tagline: 'Химчистка как искусство', desc: 'Диваны, матрасы, ковры и салоны авто — глубокая чистка с выездом', color: '#4285F4', bg: '#EBF3FF', chips: ['От 350 ₽', 'Выезд от 1 ч'], mascot: '/sites/browash.png' },
+  { id: 'build', label: 'BroBuild', tagline: 'Дом починим под ключ', desc: 'Ремонт квартир, сантехника, электрика и бытовая техника', color: '#EA4335', bg: '#FDECEA', chips: ['Смета за 15 мин', 'Гарантия'], art: '/sites/brobuild.png' },
+  { id: 'frame', label: 'BroFrame', tagline: 'Живая электроника', desc: 'Экраны смартфонов, ноутбуки, роботы и сетевое оборудование', color: '#FBBC05', bg: '#FEF7E0', chips: ['Ремонт от 30 мин', 'Оригинальные детали'], art: '/sites/broframe.png' },
+  { id: 'move', label: 'BroMove', tagline: 'Переезд без хлопот', desc: 'Квартирные и офисные переезды, сборка мебели, грузоперевозки', color: '#34A853', bg: '#E8F5E9', chips: ['Подача от 1 ч', 'Экипаж 2+'], art: '/sites/bromove.png' },
+  { id: 'rent', label: 'BroRent', tagline: 'Инструмент напрокат', desc: 'Профессиональный инструмент и техника посуточно с доставкой', color: '#00BCD4', bg: '#E0F7FA', chips: ['От 500 ₽/день', 'Доставка'], art: '/sites/brorent.png' },
+  { id: 'garden', label: 'BroGarden', tagline: 'Всё зелёное — у нас', desc: 'Озеленение, стрижка газонов и уборка снега на участке', color: '#16A34A', bg: '#E7F6EC', chips: ['Сезон 24/7', 'Участок под ключ'], art: '/sites/brogarden.png' },
 ];
 
 const TRUST_ITEMS = [
-  { icon: Shield, label: '100% проверка', desc: 'Каждого мастера проверяем вручную', color: '#34A853' },
-  { icon: Star, label: 'Рейтинг 5.0', desc: 'Средняя оценка по отзывам клиентов', color: '#FBBC05' },
-  { icon: Clock, label: 'Выезд от 1 часа', desc: 'Приедем в удобное вам время', color: '#4285F4' },
-  { icon: CheckCircle2, label: 'Гарантия 12 мес', desc: 'Официальная гарантия на работы', color: '#EA4335' },
+  { icon: Shield, label: 'Мастера проверены', desc: 'Паспорт, отзывы и опыт — модерация до публикации', color: '#34A853' },
+  { icon: Star, label: 'Рейтинг 5.0', desc: 'Средняя оценка только по завершённым заказам', color: '#FBBC05' },
+  { icon: Clock, label: 'Выезд от 1 часа', desc: 'Время приезда подтверждаем при приёме заявки', color: '#4285F4' },
+  { icon: CheckCircle2, label: 'Гарантия до 12 мес', desc: 'Фиксируем в заказе — документы по запросу', color: '#EA4335' },
 ];
 
 const HOW_IT_WORKS = [
-  { num: '01', emoji: '📝', title: 'Опишите задачу', desc: 'Расскажите, что случилось — или выберите услугу в каталоге', chips: ['Фото ускоряет диагноз', 'Предварительная цена'] },
-  { num: '02', emoji: '📞', title: 'Ответим за 5 минут', desc: 'Уточним детали, назовём точную стоимость и время', chips: ['Выезд бесплатный', 'Цена без сюрпризов'] },
-  { num: '03', emoji: '🔧', title: 'Мастер выполнит работу', desc: 'Приедет в удобное время и сделает аккуратно', chips: ['Фотоотчёт после работ', 'Сроки фиксируем'] },
-  { num: '04', emoji: '✅', title: 'Принимайте и платите', desc: 'Проверьте результат — оплата только после приёмки', chips: ['Оплата после работы', 'Гарантия 12 месяцев'] },
+  { num: '01', title: 'Опишите задачу', desc: 'Словом или фото — поймём суть и подберём услугу', chips: ['Диагноз за 5 минут', 'Цена до выезда'], color: '#4285F4', bg: '#EBF3FF' },
+  { num: '02', title: 'Ответим за 5 минут', desc: 'Уточним детали и назовём точную стоимость и время', chips: ['Выезд бесплатный', 'Без скрытых доплат'], color: '#EA4335', bg: '#FDECEA' },
+  { num: '03', title: 'Мастер выполнит работу', desc: 'Приедет в удобное окно и сделает аккуратно', chips: ['Фотоотчёт после работ', 'Сроки фиксируем'], color: '#FBBC05', bg: '#FEF7E0' },
+  { num: '04', title: 'Принимайте и платите', desc: 'Проверьте результат — оплата только после приёмки', chips: ['Оплата после работы', 'Гарантия 12 месяцев'], color: '#34A853', bg: '#E8F5E9' },
 ];
 
 function ServiceDetailModal({ service, onOrder, onClose }: { service: OrderServiceItem; onOrder: () => void; onClose: () => void }) {
@@ -270,6 +284,15 @@ export default function DomainGrid() {
       .catch(() => {});
   }, []);
 
+  // Правки карточек 6 разделов (тексты + фото из админки → «Зеркало» → «Карточки разделов»)
+  const [sections, setSections] = useState<Record<string, { label?: string; tagline?: string; desc?: string; chips?: string[]; image?: string }>>({});
+  useEffect(() => {
+    fetch('/api/home-sections')
+      .then((r) => r.json())
+      .then((d) => { if (d && typeof d === 'object' && !Array.isArray(d)) setSections(d); })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     fetch('/api/services')
       .then(r => r.json())
@@ -351,11 +374,20 @@ export default function DomainGrid() {
     const others = items.filter((i) => !masterInCity(i.masterProfile?.city, region.name, region.id));
     return [...local, ...others];
   }, [masters, region]);
-  const localMasterCount = useMemo(() => {
-    if (!region) return 0;
-    return masters.filter((m) => masterInCity(m.master.city, region.name, region.id)).length;
-  }, [masters, region]);
   const allItems = useMemo(() => [...catalogServices, ...masterItems], [catalogServices, masterItems]);
+
+  /** Карточки 6 разделов с учётом правок из админки (тексты + фото) */
+  const categories = useMemo(() => CATEGORIES.map((c) => {
+    const e = sections[c.id] || {};
+    return {
+      ...c,
+      label: (e.label || '').trim() || c.label,
+      tagline: (e.tagline || '').trim() || c.tagline,
+      desc: (e.desc || '').trim() || c.desc,
+      chips: e.chips && e.chips.length ? e.chips : c.chips,
+      image: (e.image || '').trim(),
+    };
+  }), [sections]);
 
   const filteredServices = filter === 'all'
     ? allItems
@@ -370,13 +402,117 @@ export default function DomainGrid() {
 
       <main className="max-w-7xl mx-auto px-4 md:px-6 pb-28">
 
-        {/* Город клиента: время, дата, погода, мастера и услуги выбранного города */}
-        <CityWidget onPickService={setQuery} />
+        {/* Дата, время и смена города — под каруселью подсказок */}
+        <CityMetaLine />
 
         {/* Category Grid — карточки 6 брендов (8pt-сетка: gap 12/16, паддинг 16/20) */}
         <section className="mb-8">
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
-            {CATEGORIES.map((card) => (
+            {categories.map((card) => (
+              card.image ? (
+                /* Фото-карточка: снимок на всё окно, описание поверх (правится в админке) */
+                <Link
+                  key={card.id}
+                  href={`/services/${card.id}`}
+                  className="group relative flex flex-col rounded-[20px] md:rounded-[24px] border border-white/50 shadow-sm overflow-hidden transition-all duration-300 hover:shadow-xl hover:scale-[1.02] active:scale-[0.97] cursor-pointer aspect-square"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={card.image}
+                    alt={card.label}
+                    loading="lazy"
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-black/5" />
+                  <span className="absolute top-0 left-0 right-0 h-1.5" style={{ background: card.color }} />
+                  <div className="relative flex h-full flex-col p-4 md:p-5 text-white">
+                    <span className="self-start px-2.5 py-1 rounded-full text-[11px] font-black" style={{ backgroundColor: card.color }}>
+                      {card.label}
+                    </span>
+                    <span className="text-[15px] font-black leading-snug mt-2">{card.tagline}</span>
+                    <span className="text-[12.5px] leading-snug mt-1 line-clamp-2 text-white/75">{card.desc}</span>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {card.chips.map((chip) => (
+                        <span key={chip} className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/15 border border-white/25 backdrop-blur-sm">
+                          {chip}
+                        </span>
+                      ))}
+                    </div>
+                    <span className="mt-auto pt-3 inline-flex items-center gap-1 text-[13px] font-bold text-white">
+                      Смотреть
+                      <ChevronRight size={13} className="transition-transform duration-300 group-hover:translate-x-1" />
+                    </span>
+                  </div>
+                </Link>
+              ) : card.art ? (
+                /* Готовая карточка-обложка: название и текст уже в снимке, наложение не нужно */
+                <Link
+                  key={card.id}
+                  href={`/services/${card.id}`}
+                  className="group relative block aspect-square rounded-[20px] md:rounded-[24px] border border-white/50 shadow-sm overflow-hidden transition-all duration-300 hover:shadow-xl hover:scale-[1.02] active:scale-[0.97] cursor-pointer"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={card.art}
+                    alt={`${card.label} — ${card.tagline}`}
+                    loading="lazy"
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                </Link>
+              ) : card.mascot ? (
+                /* Карточка-маскот: вырезанный человек в фирменном худи справа, текст слева */
+                <Link
+                  key={card.id}
+                  href={`/services/${card.id}`}
+                  className="group relative col-span-2 flex min-h-[190px] overflow-hidden rounded-[20px] md:col-span-1 md:min-h-[220px] md:rounded-[24px] border border-white/50 shadow-sm transition-all duration-300 hover:shadow-xl hover:scale-[1.02] active:scale-[0.97] cursor-pointer"
+                  style={{ background: `linear-gradient(160deg, #fff 45%, ${card.bg})` }}
+                >
+                  <span
+                    className="pointer-events-none absolute -top-10 -right-10 w-32 h-32 rounded-full blur-2xl opacity-40 group-hover:opacity-60 group-hover:scale-110 transition-all duration-500"
+                    style={{ background: card.color }}
+                  />
+
+                  {/* Текст слева */}
+                  <div className="relative flex min-w-0 flex-1 flex-col p-4 md:p-5">
+                    <span className="self-start px-2.5 py-1 rounded-full text-[11px] font-black text-white" style={{ backgroundColor: card.color }}>
+                      {card.label}
+                    </span>
+                    <span className="text-[14px] font-black text-zinc-900 mt-2 leading-snug line-clamp-2">{card.tagline}</span>
+                    <span className="text-[12.5px] text-zinc-500 mt-1.5 leading-snug line-clamp-2">{card.desc}</span>
+                    <div className="flex flex-wrap gap-1.5 mt-2.5">
+                      {card.chips.map((chip) => (
+                        <span
+                          key={chip}
+                          className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/90 border"
+                          style={{ color: card.color, borderColor: `${card.color}33` }}
+                        >
+                          {chip}
+                        </span>
+                      ))}
+                    </div>
+                    <span className="mt-auto pt-3 inline-flex items-center gap-1 text-[13px] font-bold text-zinc-900">
+                      Смотреть
+                      <ChevronRight
+                        size={13}
+                        className="transition-transform duration-300 group-hover:translate-x-1"
+                        style={{ color: card.color }}
+                      />
+                    </span>
+                  </div>
+
+                  {/* Маскот бренда — стоит на дне карточки справа */}
+                  <div className="relative w-[38%] shrink-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={card.mascot}
+                      alt=""
+                      aria-hidden
+                      loading="lazy"
+                      className="pointer-events-none absolute bottom-0 left-1/2 h-full w-auto max-w-none -translate-x-1/2 object-contain object-bottom transition-transform duration-500 group-hover:scale-105"
+                    />
+                  </div>
+                </Link>
+              ) : (
               <Link
                 key={card.id}
                 href={`/services/${card.id}`}
@@ -415,69 +551,73 @@ export default function DomainGrid() {
                   ))}
                 </div>
 
-                {/* Переход */}
-                <span className="relative mt-auto pt-3 inline-flex items-center gap-1 text-[13px] font-bold text-zinc-900">
-                  Смотреть
-                  <ChevronRight
-                    size={13}
-                    className="transition-transform duration-300 group-hover:translate-x-1"
-                    style={{ color: card.color }}
-                  />
-                </span>
-              </Link>
+                  {/* Переход */}
+                  <span className="relative mt-auto pt-3 inline-flex items-center gap-1 text-[13px] font-bold text-zinc-900">
+                    Смотреть
+                    <ChevronRight
+                      size={13}
+                      className="transition-transform duration-300 group-hover:translate-x-1"
+                      style={{ color: card.color }}
+                    />
+                  </span>
+                </Link>
+              )
             ))}
           </div>
         </section>
 
-        {/* Trust Info Cards */}
+        {/* Реклама под 6 сайтами — 4 отдельные карточки в общем стеклянном окне (как «Как это работает») */}
         <section className="mb-8">
-          <div className="grid grid-cols-2 gap-3">
-            {TRUST_ITEMS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.label} className="flex items-center gap-3 p-3.5 bg-white/80 backdrop-blur-md rounded-[20px] shadow-sm border border-white/20">
-                  <div className="w-10 h-10 rounded-xl bg-[#F2F2F7] flex items-center justify-center shrink-0">
-                    <Icon size={17} className="text-zinc-600" strokeWidth={2} />
+          <div className="rounded-[24px] bg-white/60 backdrop-blur-md border border-white/20 shadow-sm p-2.5 md:p-3">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3">
+              {TRUST_ITEMS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.label}
+                    className="group rounded-[16px] bg-white/90 border border-zinc-100 shadow-sm p-2.5 transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5"
+                  >
+                    <div className="flex items-center gap-2 mb-1">
+                      <div
+                        className="w-7 h-7 rounded-lg bg-zinc-900 flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110"
+                      >
+                        <Icon size={13} strokeWidth={2.2} className="text-white" />
+                      </div>
+                      <p className="text-[11.5px] font-bold text-zinc-900 leading-tight">{item.label}</p>
+                    </div>
+                    <p className="text-[10px] text-zinc-500 leading-snug">{item.desc}</p>
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-bold text-zinc-900">{item.label}</p>
-                    <p className="text-xs text-zinc-500 leading-snug line-clamp-1 mt-0.5">{item.desc}</p>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </section>
 
         {/* All Services */}
         <section id="catalog" className="mb-8 scroll-mt-24">
           <div className="flex items-center gap-3 mb-4">
-            <BroVerseLogo className="w-10 h-10" />
+            <div className="w-10 h-10 rounded-xl bg-zinc-900 flex items-center justify-center shadow-lg shrink-0">
+              <Sparkles size={20} className="text-white" />
+            </div>
             <div className="flex-1">
               <h2 className="text-xl font-extrabold text-zinc-900">Все услуги BroVerse</h2>
-              <p className="text-[13px] text-zinc-500 mt-0.5">
-                {filteredServices.length} услуг · цены и сроки до выезда мастера
-                {masterItems.length > 0 ? ` · из них ${masterItems.length} от мастеров` : ''}
-                {localMasterCount > 0 ? ` · ${localMasterCount} в городе ${region?.name}` : ''}
-              </p>
             </div>
           </div>
 
           {/* Filter pills */}
           <div className="flex gap-2 overflow-x-auto pb-1 mb-4 scrollbar-hide">
-            <button type="button" onClick={() => setFilter('all')} className={`flex-shrink-0 px-4 py-2 rounded-full text-[13px] font-semibold transition-all duration-200 ${filter === 'all' ? 'bg-zinc-900 text-white shadow-md' : 'bg-white/80 text-zinc-600 hover:bg-white'}`}>Все ({allItems.length})</button>
+            <button type="button" onClick={() => setFilter('all')} className={`flex-shrink-0 px-4 py-2 rounded-full text-[13px] font-semibold transition-all duration-200 ${filter === 'all' ? 'bg-zinc-900 text-white shadow-md' : 'bg-white/80 text-zinc-600 hover:bg-white'}`}>Все</button>
             <button
               type="button"
               onClick={() => setFilter(filter === 'masters' ? 'all' : 'masters')}
               className={`flex-shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] font-semibold transition-all duration-200 ${filter === 'masters' ? 'bg-zinc-900 text-white shadow-md' : 'bg-white/80 text-zinc-600 hover:bg-white'}`}
             >
-              <Wrench size={13} />Наши мастера ({masterItems.length})
+              <Wrench size={13} />Наши мастера
             </button>
-            {CATEGORIES.map((cat) => {
-              const count = allItems.filter((s) => s.domain === cat.id && !s.isMaster).length;
+            {categories.map((cat) => {
               return (
                 <button key={cat.id} type="button" onClick={() => setFilter(filter === cat.id ? 'all' : cat.id)} className={`flex-shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] font-semibold transition-all duration-200 ${filter === cat.id ? 'text-white shadow-md' : 'hover:opacity-80'}`} style={{ backgroundColor: filter === cat.id ? cat.color : cat.bg, color: filter === cat.id ? '#fff' : cat.color }}>
-                  <BrandLogo brand={cat.id} size={16} />{cat.label} ({count})
+                  <BrandLogo brand={cat.id} size={16} />{cat.label}
                 </button>
               );
             })}
@@ -552,31 +692,44 @@ export default function DomainGrid() {
           )}
         </section>
 
-        {/* How it works */}
+        {/* How it works — шапка и 4 карточки в общем стеклянном окне */}
         <section className="mb-8">
-          <div className="text-center mb-5">
-            <h2 className="text-xl font-extrabold text-zinc-900">Как это работает</h2>
-            <p className="text-[13px] text-zinc-500 mt-1">От заявки до результата — 4 простых шага</p>
-          </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {HOW_IT_WORKS.map((step) => (
-              <div key={step.num} className="relative rounded-[20px] bg-white/80 backdrop-blur-md border border-white/20 shadow-sm p-4">
-                <div className="flex items-center gap-2.5 mb-3">
-                  <span className="text-3xl">{step.emoji}</span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Шаг {step.num}</span>
-                </div>
-                <h3 className="text-sm font-bold text-zinc-900 mb-1.5 leading-snug">{step.title}</h3>
-                <p className="text-xs text-zinc-500 leading-snug mb-2.5">{step.desc}</p>
-                <ul className="space-y-1.5">
-                  {step.chips.map((chip) => (
-                    <li key={chip} className="flex items-start gap-1.5">
-                      <CheckCircle2 size={12} className="text-emerald-500 mt-0.5 shrink-0" />
-                      <span className="text-[11.5px] text-zinc-500 leading-snug">{chip}</span>
-                    </li>
-                  ))}
-                </ul>
+          <div className="rounded-[24px] bg-white/60 backdrop-blur-md border border-white/20 shadow-sm p-2.5 md:p-3">
+            {/* Шапка в оформлении карточки */}
+            <div className="rounded-[16px] bg-white/90 border border-zinc-100 shadow-sm px-4 py-3 flex items-center gap-3 mb-2.5">
+              <div className="w-9 h-9 rounded-lg bg-zinc-900 flex items-center justify-center shrink-0">
+                <Sparkles size={16} className="text-white" />
               </div>
-            ))}
+              <div>
+                <h2 className="text-[15px] font-bold text-zinc-900 leading-tight">Как это работает</h2>
+                <p className="text-[12px] text-zinc-500 mt-0.5">Опишите задачу — остальное возьмём на себя</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3">
+              {HOW_IT_WORKS.map((step) => (
+                <div
+                  key={step.num}
+                  className="group rounded-[16px] bg-white/90 border border-zinc-100 shadow-sm p-4 transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5"
+                >
+                  {/* Номер шага */}
+                  <span className="w-8 h-8 rounded-full bg-zinc-900 text-white flex items-center justify-center text-[12px] font-black mb-3 transition-transform duration-300 group-hover:scale-110">
+                    {step.num}
+                  </span>
+                  <h3 className="text-[15px] font-bold text-zinc-900 mb-2 leading-snug">{step.title}</h3>
+                  <p className="text-[13px] text-zinc-600 leading-relaxed mb-3.5">{step.desc}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {step.chips.map((chip) => (
+                      <span
+                        key={chip}
+                        className="px-2.5 py-1 rounded-full text-[12px] font-semibold bg-zinc-100 border border-zinc-200 text-zinc-700"
+                      >
+                        {chip}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
 
@@ -586,7 +739,9 @@ export default function DomainGrid() {
             <div className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full bg-[#4285F4]/20 blur-3xl" />
             <div className="pointer-events-none absolute -bottom-12 -left-12 h-40 w-40 rounded-full bg-[#34A853]/20 blur-3xl" />
             <div className="relative">
-              <BroVerseLogo className="w-12 h-12 mx-auto mb-4" />
+              <div className="w-12 h-12 rounded-xl bg-zinc-900 flex items-center justify-center shadow-lg mx-auto mb-4">
+                <Sparkles size={24} className="text-white" />
+              </div>
               <h2 className="text-xl font-extrabold text-zinc-900 mb-2">Не знаете, кого вызвать?</h2>
               <p className="text-sm text-zinc-500 mb-6 max-w-md mx-auto">Опишите задачу — подберём мастера и сразу назовём цену</p>
               <button type="button" onClick={() => setShowRequest(true)} className="inline-flex items-center gap-2 bg-zinc-900 text-white text-[15px] font-bold px-8 py-3.5 rounded-full hover:bg-zinc-800 transition-colors shadow-xl shadow-black/20">
