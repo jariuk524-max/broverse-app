@@ -254,6 +254,16 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ order: created }),
       }).catch(() => {});
+      // Уведомление конкретному мастеру (Telegram его бота) — заявка направлена ему
+      if (isMasterOrder && created.id) {
+        const monolith = process.env.NEXT_PUBLIC_MONOLITH_URL || 'https://broverse-masters.vercel.app';
+        fetch(`${monolith}/api/notify-master`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ order_id: created.id }),
+          signal: AbortSignal.timeout(8000),
+        }).catch(() => {});
+      }
     }
     saveOrder({
       // Supabase id — чтобы история могла подтягивать живой статус (к оплате, оплачено)

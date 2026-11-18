@@ -955,20 +955,44 @@ function MastersTab() {
   const [filter, setFilter] = useState<'pending' | 'all'>('pending');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [ankety, setAnkety] = useState<ServiceRequest[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/master-services');
+      const [res, reqs] = await Promise.all([
+        fetch('/api/admin/master-services'),
+        listServiceRequests().catch(() => [] as ServiceRequest[]),
+      ]);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) setList(data);
       }
+      setAnkety(reqs.filter((r) => r.service_name === 'Анкета мастера'));
     } catch {}
     setLoading(false);
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Зарегистрированные мастера без единой одобренной услуги — их не видно в «Наши мастера» хаба
+  const withoutApproved = useMemo(() => {
+    const byName = new Map<string, { approved: number; pending: number }>();
+    for (const s of list) {
+      const key = (s.master_name || s.master_id || '').trim().toLowerCase();
+      const cur = byName.get(key) || { approved: 0, pending: 0 };
+      if (s.status === 'approved') cur.approved += 1;
+      else if (s.status === 'pending') cur.pending += 1;
+      byName.set(key, cur);
+    }
+    return ankety
+      .filter((a) => a.status !== 'rejected')
+      .map((a) => {
+        const key = (a.client_name || '').trim().toLowerCase();
+        return { a, stat: byName.get(key) || { approved: 0, pending: 0 } };
+      })
+      .filter((x) => x.stat.approved === 0);
+  }, [list, ankety]);
 
   const act = async (id: string, status: 'approved' | 'rejected') => {
     let comment = '';
@@ -1008,6 +1032,30 @@ function MastersTab() {
           </button>
         ))}
       </div>
+
+      {!loading && withoutApproved.length > 0 && (
+        <div className="mb-4 bg-amber-50 border border-amber-200 rounded-[20px] p-4">
+          <p className="text-[12px] font-bold text-amber-800 flex items-center gap-1.5">
+            <TriangleAlert size={13} /> Мастера без одобренных услуг — их не видно в «Наши мастера»
+          </p>
+          <div className="mt-2 space-y-1">
+            {withoutApproved.map(({ a, stat }) => (
+              <div key={a.id} className="flex items-center justify-between gap-2">
+                <span className="text-[12px] text-amber-900">
+                  {a.client_name || 'Без имени'}
+                  <span className="text-amber-600"> · {a.metadata?.master_id || '—'}</span>
+                </span>
+                <span className={`text-[11px] font-bold ${stat.pending ? 'text-amber-700' : 'text-red-600'}`}>
+                  {stat.pending ? `${stat.pending} на модерации` : 'услуг нет'}
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-amber-700 mt-2">
+            В списке хаба карточка мастера появляется только после одобрения хотя бы одной его услуги.
+          </p>
+        </div>
+      )}
 
       {loading && (
         <div className="bg-white rounded-[20px] p-8 text-center shadow-sm">

@@ -221,7 +221,7 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
   const [regions, setRegions] = useState<Region[]>([]);
   const [masterAds, setMasterAds] = useState<MasterAd[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showFinished, setShowFinished] = useState(false);
+  const [showFinished, setShowFinished] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedMaster, setSelectedMaster] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -394,7 +394,7 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
     source.setData({ type: 'FeatureCollection', features });
   }, [visible, presenceByMaster, regions, styleReady]);
 
-  // Мастера на смене — зелёная/янтарная точка с именем
+  // Мастера на смене — зелёная/красная капля с именем под ней
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -404,21 +404,18 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
     onShift.forEach((master) => {
       if (master.lat === null || master.lng === null) return;
       const online = master.status === 'on';
-      const color = online ? '#10B981' : '#F59E0B';
+      const color = online ? '#10B981' : '#DC2626';
       const order = visible.find((o) => o.id === master.active_order_id) ||
         visible.find((o) => o.status === 'accepted' && masterIdOf(o) === master.master_id);
-      const label = `${esc(shortName(master.name))} · ${online ? 'на смене' : 'перерыв'}`;
       const element = document.createElement('div');
       element.style.zIndex = '5';
-      // Отличаем мастера от заказов: скруглённый прямоугольник с иконкой,
-      // а не «таблетка», и ромбовидный якорь вместо точки.
+      // Капля (teardrop) с 👤 — форма отличает мастера от таблеток заказов;
+      // статус виден по цвету: зелёный — на смене, красный — перерыв.
       element.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;">
-        <div style="display:flex;align-items:center;gap:6px;padding:5px 10px 5px 5px;border-radius:12px;background:${color};color:#fff;font:800 10px -apple-system,sans-serif;white-space:nowrap;border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,0.22);">
-          <span style="display:flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:6px;background:rgba(255,255,255,0.24);font-size:10px;line-height:1;">👤</span>
-          <span>${label}${order ? ` · ${esc(order.service_name || 'заказ')}` : ''}</span>
+        <div style="width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${color};border:2.5px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,0.28);display:flex;align-items:center;justify-content:center;">
+          <span style="transform:rotate(45deg);font-size:14px;line-height:1;">👤</span>
         </div>
-        <div style="width:2px;height:5px;background:${color};opacity:.55;"></div>
-        <div style="width:10px;height:10px;transform:rotate(45deg);border-radius:2px;background:${color};border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.3);"></div>
+        <div style="margin-top:3px;font:800 10px -apple-system,sans-serif;color:#18181b;background:rgba(255,255,255,0.94);padding:1px 7px;border-radius:999px;border:1.5px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.18);white-space:nowrap;">${esc(shortName(master.name))}${order ? ` · ${esc(order.service_name || 'заказ')}` : ''}</div>
       </div>`;
       const popup = `<div style="font-family:-apple-system,sans-serif;min-width:190px;">
         <div style="font-size:9px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:${color};margin-bottom:3px;">${online ? 'На смене' : 'Перерыв'}</div>
@@ -557,6 +554,7 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
           <Legend color="#8B5CF6" label="В работе" />
           <Legend color="#F97316" label="К оплате" />
           <Legend color="#10B981" label="Мастер на смене" dot />
+          <Legend color="#DC2626" label="Перерыв" dot />
           <Legend color="#10B981" label="Выполнено вовремя" />
           <Legend color="#DC2626" label="Опоздание / спор" />
         </div>
@@ -588,7 +586,7 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
                     setSelected(null);
                     setSelectedMaster(m.master_id);
                   }}
-                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border-2 border-white px-2.5 py-1 text-[10px] font-bold text-white shadow-[0_4px_14px_rgba(0,0,0,0.18)] active:scale-95 transition-transform ${online ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border-2 border-white px-2.5 py-1 text-[10px] font-bold text-white shadow-[0_4px_14px_rgba(0,0,0,0.18)] active:scale-95 transition-transform ${online ? 'bg-emerald-500' : 'bg-red-600'}`}
                 >
                   <Radio size={10} />
                   <span className="max-w-[110px] truncate">{shortName(m.name || 'Мастер')}</span>
@@ -640,7 +638,7 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
                   }}
                   className="w-full flex items-center gap-2.5 text-left p-2.5 rounded-xl bg-zinc-50 active:bg-zinc-100 transition-colors"
                 >
-                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white ${m.status === 'on' ? 'bg-emerald-500' : 'bg-amber-500'}`}>
+                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white ${m.status === 'on' ? 'bg-emerald-500' : 'bg-red-600'}`}>
                     <Radio size={14} />
                   </span>
                   <span className="min-w-0 flex-1">
@@ -885,12 +883,12 @@ function MasterCard({
             // eslint-disable-next-line @next/next/no-img-element -- внешнее фото анкеты
             <img src={photo} alt="" className="h-11 w-11 rounded-full object-cover border-2 border-white shadow" />
           ) : (
-            <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white ${online ? 'bg-emerald-500' : presence ? 'bg-amber-500' : 'bg-zinc-400'}`}>
+            <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white ${online ? 'bg-emerald-500' : presence ? 'bg-red-600' : 'bg-zinc-400'}`}>
               <Radio size={18} />
             </span>
           )}
           <div className="min-w-0">
-            <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-white" style={{ background: online ? '#10B981' : presence ? '#F59E0B' : '#71717A' }}>
+            <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-white" style={{ background: online ? '#10B981' : presence ? '#DC2626' : '#71717A' }}>
               {presence ? (online ? 'На смене' : 'Перерыв') : 'Не в сети'}
             </span>
             <h3 className="text-[13px] font-bold text-zinc-900 mt-1 leading-tight truncate">{name}</h3>
