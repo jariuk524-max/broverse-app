@@ -37,6 +37,8 @@ const OPEN_API = [
   '/api/client-auth',
   '/api/client-webhook',
   '/api/client-setup',
+  '/api/master-register', // регистрация мастера с сайта (/master) — реальный аккаунт + анкета
+  '/api/masters/ads', // «Наши мастера» на главной (публичный каталог анкет)
   '/api/chat',
   '/api/telegram-notify',
   '/api/order-status',

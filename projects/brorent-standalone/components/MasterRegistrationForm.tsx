@@ -1,9 +1,8 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { ArrowLeft, Camera, CheckCircle2, Loader2, Lock, Send } from 'lucide-react';
+import { ArrowLeft, Camera, CheckCircle2, Clock, Loader2, Lock, Send } from 'lucide-react';
 import Link from 'next/link';
-import { createServiceRequest } from '@/lib/requests';
 import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
@@ -32,6 +31,9 @@ export default function MasterRegistrationForm() {
   const [submitted, setSubmitted] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [anketaId, setAnketaId] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -68,35 +70,56 @@ export default function MasterRegistrationForm() {
     setSending(true);
     setError('');
 
-    const aboutLine = about.trim() ? `О себе: ${about.trim()}` : '';
-    const cityLine = city.trim() ? `Город: ${city.trim()}` : '';
-    const description = [
-      `Специализация: ${specLabel}`,
-      `Опыт: ${expLabel}`,
-      cityLine,
-      aboutLine,
-    ]
-      .filter(Boolean)
-      .join(' · ');
-
-    const res = await createServiceRequest({
-      serviceName: 'Анкета мастера',
-      clientName: name.trim(),
-      clientPhone: phone.trim(),
-      photo,
-      description,
-      domain: 'master',
-      city: city.trim() || undefined,
-      cityId: regions.find((r) => r.name === city.trim())?.id || '',
+    // Реальный аккаунт мастера (привязка + профиль) + анкета на модерацию
+    const res = await fetch('/api/master-register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: name.trim(),
+        phone: phone.trim(),
+        specialization,
+        experience,
+        city: city.trim(),
+        cityId: regions.find((r) => r.name === city.trim())?.id || '',
+        about: about.trim(),
+        photo: photo || '',
+        consent: pdConsent,
+      }),
     });
+    const data = await res.json().catch(() => null);
 
     setSending(false);
-    if (res) {
+    if (res.ok && data?.ok) {
+      setAnketaId(data.anketa_id || '');
+      setConfirmed(false);
       setSubmitted(true);
     } else {
-      setError('Не удалось отправить заявку. Проверьте соединение и попробуйте ещё раз.');
+      setError(data?.error || 'Не удалось отправить заявку. Проверьте соединение и попробуйте ещё раз.');
     }
   };
+
+  /** «Подтвердить данные» — мастер подтверждает актуальность анкеты в ожидании модерации */
+  const handleConfirm = async () => {
+    if (confirming || !anketaId) return;
+    setConfirming(true);
+    setError('');
+    try {
+      const res = await fetch('/api/master-register', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: anketaId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) setConfirmed(true);
+      else setError(data?.error || 'Не удалось подтвердить. Попробуйте ещё раз.');
+    } catch {
+      setError('Не удалось подтвердить. Попробуйте ещё раз.');
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const cabinetUrl = process.env.NEXT_PUBLIC_MONOLITH_URL || 'https://broverse-masters.vercel.app';
 
   // 152-ФЗ: на время разработки вход закрыт заглушкой — данные не собираются
   const dataUnlocked = useDataUnlocked();
@@ -105,25 +128,62 @@ export default function MasterRegistrationForm() {
   if (submitted) {
     return (
       <div className="min-h-screen bg-[#FFFFFF] px-5 pb-32 pt-2 font-sans">
-        <div className="mx-auto max-w-lg pt-24 text-center">
-          <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-[#34C759]/15">
-            <CheckCircle2 size={40} className="text-[#34C759]" />
+        <div className="mx-auto max-w-lg pt-20 text-center">
+          <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-[#FF9500]/15">
+            <Clock size={40} className="text-[#FF9500]" />
           </div>
-          <h1 className="text-[28px] font-bold tracking-tight text-[#1C1C1E]">
-            Заявка отправлена
+          <h1 className="text-[26px] font-bold tracking-tight text-[#1C1C1E]">
+            Ваша заявка на рассмотрении
           </h1>
           <p className="mt-3 text-[15px] leading-relaxed text-[#8E8E93]">
-            Мы проверим данные и свяжемся с вами в течение 24 часов.
+            Мы свяжемся с вами по указанным контактам в ближайшее время и проведём короткое
+            собеседование.
             <br />
-            Статус заявки можно отследить в кабинете мастера BroVerse.
+            После модерации откроется доступ к кабинету мастера: карта заказов, услуги и свой
+            профиль для клиентов.
           </p>
-          <Link
-            href="/"
-            className="mt-8 inline-flex items-center gap-2 rounded-2xl bg-[#007AFF] px-6 py-3.5 text-[15px] font-bold text-white transition-colors active:bg-[#005BBB]"
-          >
-            <ArrowLeft size={18} />
-            На главную
-          </Link>
+
+          {confirmed && (
+            <p className="mx-auto mt-5 max-w-sm rounded-[16px] bg-[#34C759]/10 px-4 py-3 text-[13px] font-semibold text-[#248A3D]">
+              ✓ Данные подтверждены — ожидайте решения модератора
+            </p>
+          )}
+          {error && (
+            <p className="mx-auto mt-4 max-w-sm rounded-[16px] bg-[#FF3B30]/10 px-4 py-3 text-[13px] font-semibold text-[#FF3B30]">
+              {error}
+            </p>
+          )}
+
+          <div className="mx-auto mt-7 max-w-sm space-y-3">
+            <button
+              type="button"
+              onClick={handleConfirm}
+              disabled={confirming || confirmed}
+              className="w-full rounded-[18px] bg-[#1C1C1E] px-6 py-4 text-[15px] font-bold text-white transition-all active:scale-[0.98] disabled:opacity-50"
+            >
+              {confirming ? 'Отправляем…' : confirmed ? 'Данные подтверждены' : 'Подтвердить данные'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubmitted(false)}
+              className="w-full rounded-[18px] border border-[#E5E5EA] bg-[#F2F2F7]/80 px-6 py-4 text-[15px] font-bold text-[#1C1C1E] transition-all active:scale-[0.98]"
+            >
+              Скорректировать свои данные
+            </button>
+            <a
+              href={cabinetUrl}
+              className="block w-full rounded-[18px] border border-[#E5E5EA] bg-white px-6 py-3.5 text-[14px] font-semibold text-[#007AFF] transition-all active:scale-[0.98]"
+            >
+              Перейти в кабинет мастера
+            </a>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#8E8E93]"
+            >
+              <ArrowLeft size={16} />
+              На главную
+            </Link>
+          </div>
         </div>
       </div>
     );
