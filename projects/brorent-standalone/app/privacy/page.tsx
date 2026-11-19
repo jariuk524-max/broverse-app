@@ -119,6 +119,32 @@ export default function PrivacyPage() {
               потребовать удаление данных можно в любой момент по контактам Оператора.
             </p>
           </div>
+
+          <div className="mt-4 p-4 rounded-2xl bg-white border border-zinc-200">
+            <p className="text-[13px] font-bold text-zinc-900 mb-2">Договоры и соглашения</p>
+            <ul className="space-y-1.5">
+              {[
+                { href: '/agreements/client', label: 'Договор-оферта для клиентов' },
+                { href: '/agreements/master', label: 'Договор-оферта для мастеров' },
+                { href: '/agreements/staff', label: 'Соглашение о неразглашении (сотрудники)' },
+              ].map((l) => (
+                <li key={l.href}>
+                  <Link
+                    href={l.href}
+                    target="_blank"
+                    className="text-[13px] font-semibold text-[#007AFF] hover:underline"
+                  >
+                    {l.label} →
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <p className="text-[11px] text-zinc-500 mt-2 leading-relaxed">
+              Отношения клиента с мастером заключаются посредством платформы; Оператор
+              обеспечивает рекламу и продвижение исполнителей и получает за это вознаграждение
+              от мастеров.
+            </p>
+          </div>
         </div>
 
         <div className="flex justify-center mt-5">

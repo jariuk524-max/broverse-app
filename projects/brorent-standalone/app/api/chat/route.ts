@@ -7,6 +7,8 @@ import {
   type ChatMessage,
 } from '@/lib/admin/chat';
 import { CLIENT_SESSION_COOKIE, readClientSession, normClientPhone } from '@/lib/client-auth';
+import { findSignature, signContract, normContractKey } from '@/lib/contracts';
+import { AGREEMENT_VERSION } from '@/lib/agreements';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,6 +69,32 @@ export async function POST(req: NextRequest) {
   const threadId = profile.kind === 'master'
     ? `master:${profile.master_id || digits}`
     : `client:${digits}`;
+
+  // Договор: клиент — только при явной подписи (галка в форме);
+  // мастер — продолжение использования после публикации оферты = акцепт (п. 1.2 оферты)
+  const ckey = normContractKey(profile.kind === 'master' ? 'master' : 'client', digits);
+  if (profile.kind === 'client') {
+    const sig = ckey ? await findSignature('client', ckey, 'client') : null;
+    if (!sig) {
+      return NextResponse.json(
+        { error: 'contract_required', message: `Примите условия Договора-оферты v${AGREEMENT_VERSION}` },
+        { status: 400 },
+      );
+    }
+  } else {
+    const sig = ckey ? await findSignature('master', ckey, 'master') : null;
+    if (!sig && ckey) {
+      await signContract({
+        type: 'master',
+        contract: 'master',
+        key: ckey,
+        label: profile.title,
+        source: 'use-acceptance',
+        ip: req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '',
+        ua: req.headers.get('user-agent') || '',
+      }).catch(() => {});
+    }
+  }
 
   const threads = await readThreads();
   const t = ensureThread(threads, threadId, {

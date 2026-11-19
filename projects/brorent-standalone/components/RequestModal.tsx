@@ -4,6 +4,8 @@ import { useCallback, useRef, useState } from 'react';
 import { CheckCircle2, X, Camera, Send, Loader2 } from 'lucide-react';
 import { createServiceRequest } from '@/lib/requests';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
+import ContractAccept from '@/components/ContractAccept';
+import { recordContract } from '@/lib/contracts-client';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { isDataUnlockedNow } from '@/lib/data-lock';
@@ -41,6 +43,7 @@ export default function RequestModal({
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
   const [pdConsent, setPdConsent] = useState(false);
+  const [contractOk, setContractOk] = useState(false);
 
   const handleClose = useCallback(() => {
     onClose();
@@ -71,7 +74,7 @@ export default function RequestModal({
     reader.readAsDataURL(file);
   };
 
-  const canSubmit = phone.trim().length >= 6 && pdConsent && !submitting;
+  const canSubmit = phone.trim().length >= 6 && pdConsent && contractOk && !submitting;
 
   const handleSubmit = useCallback(async () => {
     if (!canSubmit) return;
@@ -79,6 +82,8 @@ export default function RequestModal({
     if (!authSession) return;
     setSubmitting(true);
     setError('');
+    // Акцепт оферты фиксируется в реестре (галка + подстраховка при отправке)
+    await recordContract('client', phone, serviceName, 'order').catch(() => {});
     const res = await createServiceRequest({
       serviceName: `${brand} — ${serviceName}`,
       clientPhone: phone.trim(),
@@ -237,6 +242,12 @@ export default function RequestModal({
 
         {/* Sticky bottom bar */}
         <div className="shrink-0 bg-white border-t border-zinc-100 p-4 sm:p-5 space-y-3">
+          <ContractAccept
+            type="client"
+            subjectKey={phone}
+            checked={contractOk}
+            onChange={setContractOk}
+          />
           <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
           <button
             type="button"

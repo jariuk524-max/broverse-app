@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { X, Send, Loader2, CheckCircle2, Star, Search, MessageSquare } from 'lucide-react';
 import { findRequestsByPhone, submitFeedback, feedbackAccess, type ServiceRequest } from '@/lib/requests';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
+import ContractAccept from '@/components/ContractAccept';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { isDataUnlockedNow } from '@/lib/data-lock';
@@ -32,6 +33,7 @@ export default function FeedbackModal({ onClose }: FeedbackModalProps) {
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
   const [pdConsent, setPdConsent] = useState(false);
+  const [contractOk, setContractOk] = useState(false);
 
   // Вход клиента: просмотр заявок/отзыв требует телефон + код из бота
   const auth = useClientAuth();
@@ -50,6 +52,7 @@ export default function FeedbackModal({ onClose }: FeedbackModalProps) {
 
   const send = useCallback(async () => {
     if (!selected || resolved === null || submitting || !pdConsent) return; // 152-ФЗ
+    if (!contractOk) { setError('Примите условия договора'); return; }
     const access = feedbackAccess(selected.metadata);
     if (!access.ready) { setError(access.reason); return; }
     setSubmitting(true);
@@ -62,7 +65,7 @@ export default function FeedbackModal({ onClose }: FeedbackModalProps) {
     setSubmitting(false);
     if (ok) setDone(true);
     else setError('Не удалось отправить отзыв. Попробуйте ещё раз.');
-  }, [selected, resolved, comment, rating, submitting, pdConsent]);
+  }, [selected, resolved, comment, rating, submitting, pdConsent, contractOk]);
 
   const handleClose = useCallback(() => onClose(), [onClose]);
 
@@ -180,11 +183,17 @@ export default function FeedbackModal({ onClose }: FeedbackModalProps) {
           </div>
 
           <div className="shrink-0 bg-white border-t border-zinc-100 p-4 sm:p-5 space-y-3">
+            <ContractAccept
+              type="client"
+              subjectKey={phone}
+              checked={contractOk}
+              onChange={setContractOk}
+            />
             <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
             <button
               type="button"
               onClick={send}
-              disabled={resolved === null || submitting || !pdConsent || !access.ready}
+              disabled={resolved === null || submitting || !pdConsent || !contractOk || !access.ready}
               className={`w-full py-3.5 rounded-2xl bg-zinc-900 text-white text-sm font-bold disabled:opacity-30 transition-all duration-200 active:scale-[0.98] flex items-center justify-center gap-2 ${TAP}`}
             >
               {submitting ? (

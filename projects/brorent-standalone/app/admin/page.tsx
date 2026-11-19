@@ -22,6 +22,8 @@ import OrderHistoryCard, { type StoredOrder, type OrderSnapshot, statusKeyFromSn
 import HintsTab from '@/components/admin/HintsTab';
 import LessonsTab from '@/components/admin/LessonsTab';
 import RegionsTab from '@/components/admin/RegionsTab';
+import ContractsTab from '@/components/admin/ContractsTab';
+import ContractStaffGate from '@/components/admin/ContractStaffGate';
 import OrdersMap from '@/components/admin/OrdersMap';
 import { Onest } from 'next/font/google';
 
@@ -36,7 +38,7 @@ type Session = {
   avatar_url?: string | null;
 };
 
-type TabId = 'overview' | 'orders' | 'map' | 'chat' | 'tasks' | 'promos' | 'finance' | 'masters' | 'feedback' | 'catalog' | 'mirror' | 'hints' | 'lessons' | 'regions' | 'audit' | 'team' | 'links';
+type TabId = 'overview' | 'orders' | 'map' | 'chat' | 'tasks' | 'promos' | 'finance' | 'masters' | 'feedback' | 'catalog' | 'mirror' | 'hints' | 'lessons' | 'regions' | 'audit' | 'team' | 'links' | 'contracts';
 
 const TABS: { id: TabId; label: string; role: string | null }[] = [
   { id: 'overview', label: 'Обзор', role: null },
@@ -56,10 +58,11 @@ const TABS: { id: TabId; label: string; role: string | null }[] = [
   { id: 'audit', label: 'Аудит', role: 'team' },
   { id: 'team', label: 'Команда', role: 'team' },
   { id: 'links', label: 'Ссылки', role: 'team' },
+  { id: 'contracts', label: 'Договоры', role: 'team' },
 ];
 
 /** Руководящие разделы — только в кабинете руководителя (/chief) */
-const CHIEF_ONLY: TabId[] = ['team', 'audit', 'links', 'hints', 'lessons', 'regions', 'map'];
+const CHIEF_ONLY: TabId[] = ['team', 'audit', 'links', 'hints', 'lessons', 'regions', 'map', 'contracts'];
 
 /** Доступ в кабинет руководителя: сам руководитель (admin) или кому он поделился (роль chief) */
 const hasChiefAccess = (s: { login: string; roles: string[] }): boolean =>
@@ -69,7 +72,7 @@ const hasChiefAccess = (s: { login: string; roles: string[] }): boolean =>
 const TAB_GROUPS: { label: string; ids: TabId[] }[] = [
   { label: 'Работа', ids: ['orders', 'map', 'chat', 'tasks', 'promos', 'finance'] },
   { label: 'Контент', ids: ['catalog', 'mirror', 'masters', 'feedback', 'hints', 'lessons'] },
-  { label: 'Управление', ids: ['regions', 'team', 'audit', 'links'] },
+  { label: 'Управление', ids: ['regions', 'team', 'audit', 'links', 'contracts'] },
 ];
 
 /** Короткое описание каждого раздела — показывается под навигацией */
@@ -91,6 +94,7 @@ const TAB_DESC: Record<TabId, string> = {
   audit: 'История действий всех сотрудников',
   team: 'Кабинеты сотрудников: доступы, роли, пароли, чаты',
   links: 'Ссылки на проект без заглушки — вход по коду 0021',
+  contracts: 'Договоры Оператора и реестр подписей (доказательная база)',
 };
 
 /** Название вкладки: для сотрудника первый раздел — «Мой кабинет» */
@@ -451,6 +455,11 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
   const visibleTabs = TABS; // все разделы видимы; закрытые — с замком
 
   return (
+    <ContractStaffGate
+      login={session.login}
+      displayName={session.display_name || session.login}
+      onLogout={logout}
+    >
     <div className="min-h-[100dvh] bg-[#F2F2F7]" style={{ fontFamily: onest.style.fontFamily }}>
       <header className="sticky top-0 z-10 bg-white/70 backdrop-blur-xl border-b border-white/20 shadow-[0_4px_20px_rgba(0,0,0,0.04)]">
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
@@ -561,7 +570,7 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
               setTab('chat');
             }}
           />
-        ) : tab === 'overview' ? (chief ? <OverviewTab session={session} onOpenTab={setTab} /> : <MyCabinetTab session={session} onOpenTab={setTab} onAskLocked={setLockedTab} onEditProfile={() => setShowProfile(true)} onOpenSupport={() => setSupportOpen(true)} chief={chief} />) : tab === 'orders' ? <OrdersTab /> : tab === 'map' ? <OrdersMap chief={chief} /> : tab === 'chat' ? <ChatTab session={session} /> : tab === 'tasks' ? <TasksTab /> : tab === 'promos' ? <PromosTab /> : tab === 'finance' ? <FinanceTab /> : tab === 'masters' ? <MastersTab /> : tab === 'feedback' ? <FeedbackTab /> : tab === 'catalog' ? <CatalogTab /> : tab === 'mirror' ? <MirrorTab /> : tab === 'hints' ? <HintsTab /> : tab === 'lessons' ? <LessonsTab /> : tab === 'regions' ? <RegionsTab /> : tab === 'team' ? <TeamTab session={session} /> : tab === 'links' ? <LinksTab /> : <AuditTab />}
+        ) : tab === 'overview' ? (chief ? <OverviewTab session={session} onOpenTab={setTab} /> : <MyCabinetTab session={session} onOpenTab={setTab} onAskLocked={setLockedTab} onEditProfile={() => setShowProfile(true)} onOpenSupport={() => setSupportOpen(true)} chief={chief} />) : tab === 'orders' ? <OrdersTab /> : tab === 'map' ? <OrdersMap chief={chief} /> : tab === 'chat' ? <ChatTab session={session} /> : tab === 'tasks' ? <TasksTab /> : tab === 'promos' ? <PromosTab /> : tab === 'finance' ? <FinanceTab /> : tab === 'masters' ? <MastersTab /> : tab === 'feedback' ? <FeedbackTab /> : tab === 'catalog' ? <CatalogTab /> : tab === 'mirror' ? <MirrorTab /> : tab === 'hints' ? <HintsTab /> : tab === 'lessons' ? <LessonsTab /> : tab === 'regions' ? <RegionsTab /> : tab === 'team' ? <TeamTab session={session} /> : tab === 'links' ? <LinksTab /> : tab === 'contracts' ? <ContractsTab /> : <AuditTab />}
       </main>
 
       <SupportChat open={supportOpen} onClose={() => setSupportOpen(false)} session={session} />
@@ -570,6 +579,7 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
         <ProfilePanel session={session} onClose={() => setShowProfile(false)} onLogout={logout} onAvatar={(url) => setSession((s) => (s ? { ...s, avatar_url: url } : s))} onName={(n) => setSession((s) => (s ? { ...s, display_name: n } : s))} />
       )}
     </div>
+    </ContractStaffGate>
   );
 }
 
@@ -1449,6 +1459,8 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   browash_edit: 'Обновил галерею «Мои фото» (BroWash)',
   promo_create: 'Создал акцию',
   promo_delete: 'Удалил акцию',
+  'contracts.view': 'Просмотрел реестр договоров',
+  contract_sign: 'Подписал соглашение',
 };
 
 type AuditEntry = {
@@ -1548,6 +1560,7 @@ const TAB_ICONS: Record<TabId, React.ComponentType<{ size?: number; className?: 
   finance: History, masters: Star, feedback: Star, catalog: ImageIcon,
   mirror: LayoutGrid, hints: Lightbulb, lessons: GraduationCap, regions: MapPin,
   audit: History, team: Users, links: Globe,
+  contracts: ShieldCheck,
 };
 
 function MyCabinetTab({ session, onOpenTab, onAskLocked, onEditProfile, onOpenSupport, chief = false }: {

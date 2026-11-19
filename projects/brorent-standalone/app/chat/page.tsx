@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Loader2, MessageCircle, Send, Home, Paperclip } from 'lucide-react';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
+import ContractAccept from '@/components/ContractAccept';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { useDataUnlocked } from '@/lib/data-lock';
@@ -61,6 +62,7 @@ export default function ChatPage() {
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
   const [pdConsent, setPdConsent] = useState(false);
+  const [contractOk, setContractOk] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   // Вход клиента: телефон + код из бота (cookie bv_client)
@@ -132,6 +134,7 @@ export default function ChatPage() {
     }
     const s = await auth.ensure(phone);
     if (!s) { setBusy(false); return; }
+    setContractOk(false); // статус договора определит ContractAccept по номеру
     setLoading(true);
     await load(phone);
     setLoading(false);
@@ -142,6 +145,7 @@ export default function ChatPage() {
     e.preventDefault();
     const t = text.trim();
     if (!t || busy || !profile || !pdConsent) return; // 152-ФЗ
+    if (!contractOk) { setErr('Примите условия договора, чтобы писать в чат'); return; }
     setBusy(true);
     const r = await fetch('/api/chat', {
       method: 'POST',
@@ -170,6 +174,7 @@ export default function ChatPage() {
     setPhone('');
     setText('');
     setErr('');
+    setContractOk(false);
   };
 
   // 152-ФЗ: на время разработки вход закрыт заглушкой — данные не собираются
@@ -292,7 +297,16 @@ export default function ChatPage() {
             <div ref={bottomRef} />
           </div>
 
-          <form onSubmit={send} className="flex gap-2 mt-3 pt-3 border-t border-zinc-100">
+          <div className="mt-3 pt-3 border-t border-zinc-100">
+            <ContractAccept
+              type={profile.kind === 'master' ? 'master' : 'client'}
+              subjectKey={phone}
+              checked={contractOk}
+              onChange={setContractOk}
+            />
+          </div>
+
+          <form onSubmit={send} className="flex gap-2 mt-3">
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -302,7 +316,7 @@ export default function ChatPage() {
             />
             <button
               type="submit"
-              disabled={busy || !text.trim()}
+              disabled={busy || !text.trim() || !contractOk}
               className="shrink-0 w-12 h-12 rounded-2xl bg-zinc-900 text-white flex items-center justify-center active:scale-95 transition-transform disabled:opacity-40"
             >
               <Send size={18} />

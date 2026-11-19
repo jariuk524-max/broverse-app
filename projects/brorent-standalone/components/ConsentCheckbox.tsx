@@ -44,7 +44,15 @@ export default function ConsentCheckbox({
         <Link href="/privacy" className="underline text-zinc-700 hover:text-zinc-900">
           Политикой обработки персональных данных
         </Link>{' '}
-        (152-ФЗ)
+        (152-ФЗ) и{' '}
+        <Link
+          href="/agreements/client"
+          target="_blank"
+          className="underline text-zinc-700 hover:text-zinc-900"
+        >
+          Договором-офертой BroVerse
+        </Link>
+        .
       </span>
     </label>
   );

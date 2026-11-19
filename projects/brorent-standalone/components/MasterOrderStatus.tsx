@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Loader2, CheckCircle2, Star, Clock, Users, CreditCard, Building2, Smartphone, Wallet } from 'lucide-react';
 import { getRequestSnapshot, forwardRequestToMaster, agreeRequestRematch, submitFeedback, feedbackAccess, type OrderFeedback } from '@/lib/requests';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
+import ContractAccept from '@/components/ContractAccept';
 import OrderChat from '@/components/OrderChat';
 import type { MasterAd } from '@/lib/master-ads';
 
@@ -24,12 +25,14 @@ export default function MasterOrderStatus({
   masterId,
   masterName,
   serviceName,
+  clientPhone,
   onClose,
 }: {
   orderId: string;
   masterId: string;
   masterName: string;
   serviceName: string;
+  clientPhone?: string;
   onClose: () => void;
 }) {
   const [phase, setPhase] = useState<Phase>('waiting');
@@ -51,6 +54,7 @@ export default function MasterOrderStatus({
   const [ratingBusy, setRatingBusy] = useState(false);
   const [ratingErr, setRatingErr] = useState('');
   const [pdConsent, setPdConsent] = useState(false);
+  const [contractOk, setContractOk] = useState(!clientPhone); // без телефона опираемся на подпись из OrderModal
   const [, setClock] = useState(0);
 
   // Живой статус: принят → работа завершена (к оплате) → оплачено; иначе отказ/истекло
@@ -118,6 +122,7 @@ export default function MasterOrderStatus({
     if (ratingBusy || feedback) return;
     if (!feedbackGate.ready) { setRatingErr(feedbackGate.reason); return; }
     if (!rating || !pdConsent) return;
+    if (!contractOk) { setRatingErr('Примите условия договора'); return; }
     setRatingBusy(true);
     setRatingErr('');
     const ok = await submitFeedback(orderId, { resolved: true, comment: '', rating });
@@ -265,7 +270,15 @@ export default function MasterOrderStatus({
             </div>
             {!feedbackGate.ready && <p className="text-[10px] text-zinc-500 text-center mb-2">{feedbackGate.reason}</p>}
             {feedbackGate.ready && (
-              <div className="mb-2">
+              <div className="mb-2 space-y-2">
+                {clientPhone && (
+                  <ContractAccept
+                    type="client"
+                    subjectKey={clientPhone}
+                    checked={contractOk}
+                    onChange={setContractOk}
+                  />
+                )}
                 <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
               </div>
             )}
@@ -273,7 +286,7 @@ export default function MasterOrderStatus({
             <button
               type="button"
               onClick={() => void rateMaster()}
-              disabled={!feedbackGate.ready || !rating || !pdConsent || ratingBusy}
+              disabled={!feedbackGate.ready || !rating || !pdConsent || !contractOk || ratingBusy}
               className="w-full py-2.5 rounded-xl bg-zinc-900 text-white text-[12px] font-bold disabled:opacity-30 flex items-center justify-center gap-1.5"
             >
               {ratingBusy && <Loader2 size={13} className="animate-spin" />} Отправить оценку

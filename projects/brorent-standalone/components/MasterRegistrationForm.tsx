@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
+import ContractAccept from '@/components/ContractAccept';
+import { AGREEMENT_VERSION } from '@/lib/agreements';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { useDataUnlocked } from '@/lib/data-lock';
@@ -23,6 +25,12 @@ const EXPERIENCE = [
   { id: 'junior', label: 'Менее 1 года' },
   { id: 'middle', label: '1–3 года' },
   { id: 'senior', label: 'Более 3 лет' },
+];
+
+/** Обязательный статус: только самозанятый (НПД) или ИП — п. 1.4 договора */
+const TAX_STATUSES = [
+  { id: 'self_employed', label: 'Самозанятый (НПД)', emoji: '🧾' },
+  { id: 'ip', label: 'Индивидуальный предприниматель', emoji: '📄' },
 ];
 
 export default function MasterRegistrationForm() {
@@ -50,6 +58,8 @@ export default function MasterRegistrationForm() {
   }, [savedCity, regions, city]);
   const [about, setAbout] = useState('');
   const [pdConsent, setPdConsent] = useState(false);
+  const [contractOk, setContractOk] = useState(false);
+  const [taxStatus, setTaxStatus] = useState('');
 
   const handlePhotoClick = () => fileInputRef.current?.click();
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -66,7 +76,7 @@ export default function MasterRegistrationForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (sending || !pdConsent) return; // 152-ФЗ: без согласия отправка запрещена
+    if (sending || !pdConsent || !contractOk || !taxStatus) return; // 152-ФЗ + договор + статус ИП/СЗ обязательны
     setSending(true);
     setError('');
 
@@ -84,6 +94,8 @@ export default function MasterRegistrationForm() {
         about: about.trim(),
         photo: photo || '',
         consent: pdConsent,
+        tax_status: taxStatus,
+        contract_version: AGREEMENT_VERSION,
       }),
     });
     const data = await res.json().catch(() => null);
@@ -320,6 +332,33 @@ export default function MasterRegistrationForm() {
             />
           </section>
 
+          <section className="rounded-[40px] border border-white/60 bg-white/50 p-5 shadow-[0_4px_20px_rgba(0,0,0,0.04)] backdrop-blur-xl">
+            <p className="mb-1 text-[13px] font-bold text-[#1C1C1E]">Налоговый статус *</p>
+            <p className="mb-3 text-[12px] leading-snug text-[#8E8E93]">
+              На Площадке работают только самозанятые и ИП (п. 1.4 Договора-оферты). Статус подтверждается
+              чеком «Мой налог» или выпиской ЕГРИП по запросу.
+            </p>
+            <div className="flex gap-2">
+              {TAX_STATUSES.map((t) => {
+                const active = taxStatus === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTaxStatus(t.id)}
+                    className={`flex-1 rounded-[14px] border px-2 py-2.5 text-[13px] font-semibold transition-all ${
+                      active
+                        ? 'border-[#007AFF]/50 bg-[#007AFF]/10 text-[#007AFF]'
+                        : 'border-[#E5E5EA] bg-[#F2F2F7]/80 text-[#1C1C1E]'
+                    }`}
+                  >
+                    <span className="mr-1">{t.emoji}</span>{t.label}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           {error && (
             <p className="rounded-[16px] bg-[#FF3B30]/10 px-4 py-3 text-[13px] font-semibold text-[#FF3B30]">
               {error}
@@ -327,10 +366,16 @@ export default function MasterRegistrationForm() {
           )}
 
           <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
+          <ContractAccept
+            type="master"
+            subjectKey={phone}
+            checked={contractOk}
+            onChange={setContractOk}
+          />
 
           <button
             type="submit"
-            disabled={sending || !pdConsent}
+            disabled={sending || !pdConsent || !contractOk || !taxStatus}
             className="w-full rounded-[18px] bg-[#1C1C1E] px-6 py-4 text-[16px] font-bold text-white shadow-[0_8px_30px_rgba(0,0,0,0.2)] transition-all active:scale-[0.98] hover:bg-[#2C2C2E] disabled:opacity-50"
           >
             <span className="flex items-center justify-center gap-2">

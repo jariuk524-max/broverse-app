@@ -8,6 +8,8 @@ import { useCityId } from '@/lib/city';
 import MasterOrderStatus from '@/components/MasterOrderStatus';
 import { saveOrder } from '@/components/Header';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
+import ContractAccept from '@/components/ContractAccept';
+import { recordContract } from '@/lib/contracts-client';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { isDataUnlockedNow } from '@/lib/data-lock';
@@ -144,6 +146,7 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
   const [orderId, setOrderId] = useState('');
   const [closing, setClosing] = useState(false);
   const [pdConsent, setPdConsent] = useState(false);
+  const [contractOk, setContractOk] = useState(false);
 
   // Где работает BroVerse — выбор региона из справочника руководителя;
   // город по умолчанию — общий выбор клиента (виджет на главной)
@@ -189,7 +192,7 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
   const grandTotal = isMasterOrder ? dayPrice : rentalTotal + deliveryCost + returnCost + addonsTotal;
 
   const canProceed = dateOption && timeSlot;
-  const canSubmit = name && phone && pdConsent && (isMasterOrder ? !!address : (deliveryType === 'pickup' || address));
+  const canSubmit = name && phone && pdConsent && contractOk && (isMasterOrder ? !!address : (deliveryType === 'pickup' || address));
 
   const toggleAddon = (id: string) => {
     setSelectedAddons(prev => prev.includes(id) ? prev.filter(a => a !== id) : [...prev, id]);
@@ -204,7 +207,9 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
   };
 
   const handleSubmit = useCallback(async () => {
-    if (!canSubmit) return; // 152-ФЗ: без согласия отправка запрещена
+    if (!canSubmit) return; // 152-ФЗ + договор обязательны
+    // Акцепт договора в реестре (если галка ставилась до ввода телефона)
+    await recordContract('client', phone, name, 'order');
     // Вход клиента: первый заказ требует телефон + код из бота
     const authSession = await auth.ensure(phone);
     if (!authSession) return;
@@ -296,6 +301,7 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
               masterId={service.masterId || 'master-1'}
               masterName={service.masterName || ''}
               serviceName={items[0].name}
+              clientPhone={phone}
               onClose={handleClose}
             />
           ) : (
@@ -798,6 +804,13 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
             <>
               <div className="pb-1">
                 <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
+                <ContractAccept
+                  type="client"
+                  subjectKey={phone}
+                  checked={contractOk}
+                  onChange={setContractOk}
+                  className="mt-2"
+                />
               </div>
               <button type="button" onClick={handleSubmit} disabled={!canSubmit}
                 className="w-full py-3.5 rounded-2xl bg-[#00BCD4] text-white text-sm font-bold disabled:opacity-30 hover:bg-[#0097A7] transition-all duration-200 active:scale-[0.98] flex items-center justify-center gap-2 touch-manipulation">

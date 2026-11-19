@@ -30,7 +30,7 @@ const COOKIE_OPTS = {
   maxAge: 60 * 60 * 24 * 365,
 };
 
-const PUBLIC_ALWAYS = ['/privacy', '/coming-soon'];
+const PUBLIC_ALWAYS = ['/privacy', '/coming-soon', '/agreements'];
 
 /** Публичные API, без которых не работают вход клиента и формы (бот шлёт webhook снаружи) */
 const OPEN_API = [
@@ -38,6 +38,7 @@ const OPEN_API = [
   '/api/client-webhook',
   '/api/client-setup',
   '/api/master-register', // регистрация мастера с сайта (/master) — реальный аккаунт + анкета
+  '/api/contracts', // реестр подписей договоров (статус «принято» в формах)
   '/api/masters/ads', // «Наши мастера» на главной (публичный каталог анкет)
   '/api/chat',
   '/api/telegram-notify',

@@ -5,6 +5,8 @@ import { X, Send, Loader2, CheckCircle2, ChevronLeft, MapPin, CalendarDays, Pack
 import { createServiceRequest } from '@/lib/requests';
 import { useCityId } from '@/lib/city';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
+import ContractAccept from '@/components/ContractAccept';
+import { recordContract } from '@/lib/contracts-client';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { isDataUnlockedNow } from '@/lib/data-lock';
@@ -86,6 +88,7 @@ export default function MoveRequestModal({ presetService, onClose }: MoveRequest
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
   const [pdConsent, setPdConsent] = useState(false);
+  const [contractOk, setContractOk] = useState(false);
 
   /* ── Живой расчёт ── */
   const estimate = useMemo(() => {
@@ -108,8 +111,8 @@ export default function MoveRequestModal({ presetService, onClose }: MoveRequest
     if (step === 0) return fromAddr.trim().length > 2 && toAddr.trim().length > 2;
     if (step === 1) return !!date;
     if (step === 2) return true;
-    return phone.replace(/\D/g, '').length >= 6 && pdConsent; // 152-ФЗ: согласие обязательно
-  }, [step, fromAddr, toAddr, date, phone, pdConsent]);
+    return phone.replace(/\D/g, '').length >= 6 && pdConsent && contractOk; // 152-ФЗ + договор
+  }, [step, fromAddr, toAddr, date, phone, pdConsent, contractOk]);
 
   const breakdown = useMemo(() => {
     const lines = [
@@ -134,6 +137,7 @@ export default function MoveRequestModal({ presetService, onClose }: MoveRequest
     if (!authSession) return;
     setSubmitting(true);
     setError('');
+    await recordContract('client', phone, `BroMove — ${presetService || 'Расчёт переезда'}`, 'order').catch(() => {});
     const res = await createServiceRequest({
       serviceName: `BroMove — ${presetService || 'Расчёт переезда'}`,
       clientName: name.trim(),
@@ -148,8 +152,7 @@ export default function MoveRequestModal({ presetService, onClose }: MoveRequest
     setSubmitting(false);
     if (res) setSubmitted(true);
     else setError('Не удалось отправить заявку. Попробуйте ещё раз.');
-  }, [submitting, stepValid, auth, presetService, name, phone, fromAddr, toAddr, breakdown, estimate, city]);
-
+  }, [submitting, stepValid, auth, presetService, name, phone, fromAddr, toAddr, breakdown, estimate, city, contractOk]);
   const next = () => { if (stepValid && step < 3) setStep(step + 1); };
   const back = () => { if (step > 0) setStep(step - 1); };
 
@@ -385,6 +388,12 @@ export default function MoveRequestModal({ presetService, onClose }: MoveRequest
             </button>
           ) : (
             <div className="space-y-3">
+              <ContractAccept
+                type="client"
+                subjectKey={phone}
+                checked={contractOk}
+                onChange={setContractOk}
+              />
               <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
               <button type="button" onClick={submit} disabled={!stepValid || submitting}
                 className={`w-full py-3.5 rounded-2xl text-white text-sm font-bold disabled:opacity-30 transition-all duration-200 active:scale-[0.98] flex items-center justify-center gap-2 ${TAP}`}

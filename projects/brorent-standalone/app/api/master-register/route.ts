@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requireSignature } from '@/lib/contracts';
+import { AGREEMENT_VERSION } from '@/lib/agreements';
 
 export const dynamic = 'force-dynamic';
 
@@ -100,6 +102,27 @@ export async function POST(req: NextRequest) {
   if (!phone) return NextResponse.json({ ok: false, error: 'Некорректный номер телефона' }, { status: 400 });
   if (name.length < 2) return NextResponse.json({ ok: false, error: 'Укажите имя' }, { status: 400 });
 
+  // Договор-оферта: подпись обязательна (реестр подписей)
+  const signed = await requireSignature('master', 'master', phone, body?.contract_version);
+  if (!signed.ok) {
+    return NextResponse.json({ ok: false, error: signed.error }, { status: 400 });
+  }
+  if (String(body?.contract_version || '') !== AGREEMENT_VERSION) {
+    return NextResponse.json(
+      { ok: false, error: 'Примите действующую версию договора' },
+      { status: 400 },
+    );
+  }
+
+  // Налоговый статус: только самозанятый или ИП (п. 1.4 договора)
+  const taxStatus = String(body?.tax_status || '');
+  if (taxStatus !== 'self_employed' && taxStatus !== 'ip') {
+    return NextResponse.json(
+      { ok: false, error: 'Укажите налоговый статус: самозанятый или ИП' },
+      { status: 400 },
+    );
+  }
+
   const specialization = String(body?.specialization || '').slice(0, 40);
   const direction = SPEC_DIR[specialization] || specialization;
   const specLabel = SPEC_LABEL[specialization] || specialization;
@@ -116,6 +139,7 @@ export async function POST(req: NextRequest) {
     specialization ? `Специализация: ${specLabel}` : '',
     expLabel ? `Опыт: ${expLabel}` : '',
     city ? `Город: ${city}` : '',
+    `Налоговый статус: ${taxStatus === 'ip' ? 'ИП' : 'Самозанятый (НПД)'}`,
     about ? `О себе: ${about}` : '',
   ]
     .filter(Boolean)
@@ -141,6 +165,7 @@ export async function POST(req: NextRequest) {
       opened: Array.isArray(prev.opened) ? prev.opened : [],
       experience: expYears,
       about,
+      tax_status: taxStatus,
       city,
       cities: cityId ? [cityId] : Array.isArray(prev.cities) ? prev.cities : [],
       training_passed: prev.training_passed ?? false,
@@ -171,7 +196,15 @@ export async function POST(req: NextRequest) {
       city_id: cityId,
       description,
       photo,
-      consent: { personal_data: true, cookies: true, at: now },
+      tax_status: taxStatus,
+      consent: {
+        personal_data: true,
+        cookies: true,
+        at: now,
+        contract: 'master',
+        contract_version: AGREEMENT_VERSION,
+        contract_at: signed.sig?.at || now,
+      },
       edited_at: now,
       created_via: 'site',
     };
