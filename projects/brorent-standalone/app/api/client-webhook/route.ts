@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { bindClientChat, findClientAttempt } from '@/lib/client-auth';
+import { bindClientChat, findClientAttempt, confirmClientAttempt } from '@/lib/client-auth';
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 
@@ -86,6 +86,26 @@ export async function POST(request: Request) {
 
     const cb = body?.callback_query;
     const cbData = String(cb?.data || '');
+
+    // «✓ Подтвердить вход» — вход в один тап, без копирования кода
+    if (cbData.startsWith('login:') && cb?.id) {
+      const attId = cbData.slice('login:'.length);
+      const chatId = Number(cb.message?.chat?.id || 0);
+      const res = await confirmClientAttempt(attId, chatId);
+      await tg('answerCallbackQuery', {
+        callback_query_id: String(cb.id),
+        text: res.ok
+          ? '✅ Вы вошли — вернитесь в приложение, вход откроется сам.'
+          : res.error || 'Не удалось войти — запросите код заново в приложении.',
+        show_alert: !res.ok,
+      });
+      if (res.ok && cb.message?.message_id && chatId) {
+        // убираем кнопку — попытка одноразовая
+        await tg('editMessageReplyMarkup', { chat_id: chatId, message_id: cb.message.message_id });
+      }
+      return NextResponse.json({ ok: true });
+    }
+
     if (cbData.startsWith('rematch:') && cb?.id) {
       await handleRematch(
         cbData.slice('rematch:'.length),
@@ -104,9 +124,9 @@ export async function POST(request: Request) {
     if (attMatch) {
       const bound = await bindClientChat(attMatch[1], chatId);
       if (bound.ok) {
-        await send(chatId, '✅ Номер привязан к этому чату.\n\nКод входа отправлен выше 👆 Вернитесь на сайт и введите его.');
+        await send(chatId, '✅ Номер привязан к этому чату.\n\nНажмите «✓ Подтвердить вход» выше — приложение откроется само (копировать код не нужно).');
       } else {
-        await send(chatId, '⌛ Ссылка для входа устарела.\n\nВернитесь на сайт и запросите код заново.');
+        await send(chatId, '⌛ Ссылка для входа устарела.\n\nВернитесь в приложение и запросите вход заново.');
       }
       return NextResponse.json({ ok: true });
     }

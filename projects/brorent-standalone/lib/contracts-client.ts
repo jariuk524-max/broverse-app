@@ -1,16 +1,19 @@
 import { AGREEMENT_VERSION } from '@/lib/agreements';
 
+export type ContractRecord = { ok: boolean; at?: string; version?: string };
+
 /**
  * Запись подписи договора в реестр (сервер фиксирует дату, IP, UA).
  * Идемпотентно — одна подпись на субъекта на документ.
  * Вызывается в момент установки галочки (акцепт) перед отправкой формы.
+ * Возвращает дату/версию подписи — для фиксации в metadata заявки.
  */
 export async function recordContract(
   type: 'client' | 'master',
   phone: string,
   label: string,
   source: string,
-): Promise<boolean> {
+): Promise<ContractRecord> {
   try {
     const res = await fetch('/api/contracts', {
       method: 'POST',
@@ -24,8 +27,9 @@ export async function recordContract(
         version: AGREEMENT_VERSION,
       }),
     });
-    return res.ok;
+    const data = await res.json().catch(() => null);
+    return { ok: res.ok, at: data?.at, version: data?.version };
   } catch {
-    return false;
+    return { ok: false };
   }
 }

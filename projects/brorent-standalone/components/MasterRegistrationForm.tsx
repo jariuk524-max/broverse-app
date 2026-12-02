@@ -27,6 +27,12 @@ const EXPERIENCE = [
   { id: 'senior', label: 'Более 3 лет' },
 ];
 
+/** Пол мастера — склоняем имя в UI по нему («Оставить заявку Евгению») */
+const GENDERS = [
+  { id: 'male', label: 'Мужской', emoji: '👨' },
+  { id: 'female', label: 'Женский', emoji: '👩' },
+] as const;
+
 /** Обязательный статус: только самозанятый (НПД) или ИП — п. 1.4 договора */
 const TAX_STATUSES = [
   { id: 'self_employed', label: 'Самозанятый (НПД)', emoji: '🧾' },
@@ -47,6 +53,7 @@ export default function MasterRegistrationForm() {
   const [phone, setPhone] = useState('');
   const [specialization, setSpecialization] = useState('wash');
   const [experience, setExperience] = useState('middle');
+  const [gender, setGender] = useState<'male' | 'female' | ''>('');
   const [city, setCity] = useState('');
   const { regions } = useRegions();
   // Город по умолчанию — общий выбор клиента (виджет на главной)
@@ -76,7 +83,7 @@ export default function MasterRegistrationForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (sending || !pdConsent || !contractOk || !taxStatus) return; // 152-ФЗ + договор + статус ИП/СЗ обязательны
+    if (sending || !pdConsent || !contractOk || !taxStatus || !gender) return; // 152-ФЗ + договор + статус ИП/СЗ + пол обязательны
     setSending(true);
     setError('');
 
@@ -93,6 +100,7 @@ export default function MasterRegistrationForm() {
         cityId: regions.find((r) => r.name === city.trim())?.id || '',
         about: about.trim(),
         photo: photo || '',
+        gender,
         consent: pdConsent,
         tax_status: taxStatus,
         contract_version: AGREEMENT_VERSION,
@@ -265,6 +273,32 @@ export default function MasterRegistrationForm() {
           </section>
 
           <section className="rounded-[40px] border border-white/60 bg-white/50 p-5 shadow-[0_4px_20px_rgba(0,0,0,0.04)] backdrop-blur-xl">
+            <p className="mb-3 text-[13px] font-bold text-[#1C1C1E]">Пол *</p>
+            <div className="flex gap-2">
+              {GENDERS.map((g) => {
+                const active = gender === g.id;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setGender(g.id)}
+                    className={`flex-1 rounded-[14px] border px-2 py-2.5 text-[13px] font-semibold transition-all ${
+                      active
+                        ? 'border-[#007AFF]/50 bg-[#007AFF]/10 text-[#007AFF]'
+                        : 'border-[#E5E5EA] bg-[#F2F2F7]/80 text-[#1C1C1E]'
+                    }`}
+                  >
+                    <span className="mr-1">{g.emoji}</span>{g.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-2 text-[11px] leading-snug text-[#8E8E93]">
+              От пола зависит, как имя будет показано клиентам (например, «Оставить заявку Евгению»).
+            </p>
+          </section>
+
+          <section className="rounded-[40px] border border-white/60 bg-white/50 p-5 shadow-[0_4px_20px_rgba(0,0,0,0.04)] backdrop-blur-xl">
             <p className="mb-3 text-[13px] font-bold text-[#1C1C1E]">Специализация</p>
             <div className="grid grid-cols-2 gap-2">
               {SPECIALIZATIONS.map((s) => {
@@ -375,7 +409,7 @@ export default function MasterRegistrationForm() {
 
           <button
             type="submit"
-            disabled={sending || !pdConsent || !contractOk || !taxStatus}
+            disabled={sending || !pdConsent || !contractOk || !taxStatus || !gender}
             className="w-full rounded-[18px] bg-[#1C1C1E] px-6 py-4 text-[16px] font-bold text-white shadow-[0_8px_30px_rgba(0,0,0,0.2)] transition-all active:scale-[0.98] hover:bg-[#2C2C2E] disabled:opacity-50"
           >
             <span className="flex items-center justify-center gap-2">

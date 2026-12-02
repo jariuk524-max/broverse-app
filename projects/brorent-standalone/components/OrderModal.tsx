@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef } from 'react';
-import { CheckCircle2, X, Phone, MessageCircle, Zap, Minus, Plus, Truck, ChevronLeft, ShoppingCart, Camera } from 'lucide-react';
+import { CheckCircle2, X, Phone, MessageCircle, Zap, Minus, Plus, Truck, ChevronLeft, ShoppingCart, Camera, Loader2 } from 'lucide-react';
 import { createOrderInSupabase } from '@/lib/monolith-bridge';
 import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
@@ -25,6 +25,8 @@ export type OrderServiceItem = {
   icon: string;
   time: string;
   image: string;
+  /** Все фото работ (для галереи в модалке) */
+  photos?: string[];
   isMaster?: boolean;
   masterId?: string;
   masterName?: string;
@@ -37,7 +39,11 @@ export type OrderServiceItem = {
     experience?: string;
     specialization?: string;
     about?: string;
+    /** Реальный рейтинг из отзывов; undefined — отзывов нет */
     rating?: number;
+    reviewsCount?: number;
+    /** Пол из анкеты — для склонения имени в кнопке заявки */
+    gender?: 'male' | 'female';
   };
 };
 
@@ -147,6 +153,7 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
   const [closing, setClosing] = useState(false);
   const [pdConsent, setPdConsent] = useState(false);
   const [contractOk, setContractOk] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   // Где работает BroVerse — выбор региона из справочника руководителя;
   // город по умолчанию — общий выбор клиента (виджет на главной)
@@ -207,9 +214,12 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
   };
 
   const handleSubmit = useCallback(async () => {
-    if (!canSubmit) return; // 152-ФЗ + договор обязательны
-    // Акцепт договора в реестре (если галка ставилась до ввода телефона)
-    await recordContract('client', phone, name, 'order');
+    if (!canSubmit || submitting) return; // 152-ФЗ + договор обязательны
+    setSubmitting(true);
+    try {
+    // Акцепт договора в реестре (если галка ставилась до ввода телефона);
+    // дата/версия подписи уходят в metadata заявки — доказательство акцепта
+    const contractSig = await recordContract('client', phone, name, 'order');
     // Вход клиента: первый заказ требует телефон + код из бота
     const authSession = await auth.ensure(phone);
     if (!authSession) return;
@@ -225,6 +235,20 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
           : iso(today);
     const addons = ADDON_PRODUCTS.filter(p => selectedAddons.includes(p.id)).map(p => p.name).join(', ');
     const toolsList = items.map(i => `${i.name} (${i.price} ₽/день)`).join(', ');
+    // Точный адрес заявки: геокодим перед созданием — заявка уйдёт на карту мастера
+    // именно по этим координатам. Не нашли адрес — координаты честно null (без выдумок).
+    let geo: { lat?: number; lng?: number } = {};
+    if (isMasterOrder && address.trim()) {
+      try {
+        const gRes = await fetch(`/api/geocode?q=${encodeURIComponent(`${activeCityName}, ${address.trim()}`)}`, {
+          signal: AbortSignal.timeout(9000),
+        });
+        const g = await gRes.json().catch(() => null);
+        if (g?.ok && Number.isFinite(Number(g.lat)) && Number.isFinite(Number(g.lng))) {
+          geo = { lat: Number(g.lat), lng: Number(g.lng) };
+        }
+      } catch { /* геокодинг недоступен — уходим без координат */ }
+    }
     const created = await createOrderInSupabase({
       title: service.isMaster
         ? `Мастер ${service.masterName || ''} — ${service.name}`.trim()
@@ -246,7 +270,12 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
       cityId: activeCity,
       cityLat: activeRegion?.lat,
       cityLng: activeRegion?.lng,
+      lat: geo.lat,
+      lng: geo.lng,
+      exactCoords: isMasterOrder,
       consentAt: new Date().toISOString(),
+      contractVersion: contractSig?.version,
+      contractAt: contractSig?.at,
       visitDate: isMasterOrder ? visitDate : undefined,
       visitTime: isMasterOrder ? timeLabel : undefined,
       visitTimeSlot: isMasterOrder ? timeSlot : undefined,
@@ -254,6 +283,15 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
     });
     if (created) {
       setOrderId(created.id || '');
+      // Телефон мастера в заявку — из его анкеты (публичный каталог телефон не отдаёт)
+      if (created.id) {
+        fetch('/api/master-link', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: created.id }),
+          signal: AbortSignal.timeout(8000),
+        }).catch(() => {});
+      }
       fetch('/api/telegram-notify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -288,7 +326,10 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
       createdAt: new Date().toISOString(),
     });
     setSubmitted(true);
-  }, [canSubmit, auth, service.name, service.brand, items, address, dateOption, customDate, timeSlot, rentDays, name, phone, comment, photo, grandTotal, deliveryType, returnType, paymentMethod, selectedAddons, activeCityName, activeCity, activeRegion]);
+    } finally {
+      setSubmitting(false);
+    }
+  }, [canSubmit, submitting, auth, service.name, service.brand, items, address, dateOption, customDate, timeSlot, rentDays, name, phone, comment, photo, grandTotal, deliveryType, returnType, paymentMethod, selectedAddons, activeCityName, activeCity, activeRegion]);
 
   if (submitted) {
     return (
@@ -616,8 +657,8 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
                     </div>
                   )}
                   <div>
-                    <label className="text-[11px] font-semibold text-zinc-500 mb-1 block">Комментарий <span className="text-zinc-300">(необязательно)</span></label>
-                    <textarea placeholder="Подъезд, этаж, код домофона..." value={comment} onChange={(e) => setComment(e.target.value)}
+                    <label className="text-[11px] font-semibold text-zinc-500 mb-1 block">{isMasterOrder ? 'Описание работы' : 'Комментарий'} <span className="text-zinc-300">(необязательно)</span></label>
+                    <textarea placeholder={isMasterOrder ? 'Что нужно сделать: детали, материалы, подъезд, этаж, код домофона…' : 'Подъезд, этаж, код домофона...'} value={comment} onChange={(e) => setComment(e.target.value)}
                       className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-3 text-[15px] outline-none focus:border-[#00BCD4] focus:ring-2 focus:ring-[#00BCD4]/20 transition-all resize-none h-20" />
                   </div>
                   {isMasterOrder && (
@@ -812,9 +853,9 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
                   className="mt-2"
                 />
               </div>
-              <button type="button" onClick={handleSubmit} disabled={!canSubmit}
+              <button type="button" onClick={handleSubmit} disabled={!canSubmit || submitting}
                 className="w-full py-3.5 rounded-2xl bg-[#00BCD4] text-white text-sm font-bold disabled:opacity-30 hover:bg-[#0097A7] transition-all duration-200 active:scale-[0.98] flex items-center justify-center gap-2 touch-manipulation">
-                <Zap size={14} /> {isMasterOrder ? 'Отправить заявку мастеру' : `Забронировать за ${grandTotal.toLocaleString('ru')} ₽`}
+                {submitting ? <><Loader2 size={14} className="animate-spin" /> Определяем адрес…</> : <><Zap size={14} /> {isMasterOrder ? 'Отправить заявку мастеру' : `Забронировать за ${grandTotal.toLocaleString('ru')} ₽`}</>}
               </button>
             </>
           )}

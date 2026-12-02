@@ -39,7 +39,8 @@ type Presence = {
   updated_at: string;
 };
 
-const ACTIVE: RequestStatus[] = ['new', 'review', 'approved', 'accepted', 'awaiting_payment'];
+/** Активные статусы карты мастеров: заявки на модерации (new/review) живут на карте заявок */
+const ACTIVE: RequestStatus[] = ['approved', 'accepted', 'awaiting_payment'];
 const PRESENCE_TTL_MS = 3 * 60 * 1000;
 
 const STATUS_STYLE: Record<RequestStatus, { bg: string; text: string; short: string }> = {
@@ -171,12 +172,9 @@ function coordsFor(order: ServiceRequest, regions: Region[]): [number, number] |
     regions.find((r) => r.id.toLowerCase() === cityId) ||
     regions.find((r) => cityName.includes(r.name.toLowerCase())) ||
     regions[0];
+  // Точных координат нет — честно центр города, без фейкового разброса (правило «без выдуманных данных»)
   if (!region) return null;
-  let h = 0;
-  for (let i = 0; i < order.id.length; i++) h = (h * 31 + order.id.charCodeAt(i)) >>> 0;
-  const dLat = ((h % 2000) / 2000 - 0.5) * 0.05;
-  const dLng = (((h >> 11) % 2000) / 2000 - 0.5) * 0.06;
-  return [region.lat + dLat, region.lng + dLng];
+  return [region.lat, region.lng];
 }
 
 function timingFor(order: ServiceRequest, now: number): OrderTiming {
@@ -272,8 +270,10 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
   const realOrders = useMemo(() => (orders || []).filter(isRealOrder), [orders]);
 
   const visible = useMemo(() => {
-    const list = realOrders.filter((o) => (showFinished ? true : ACTIVE.includes(o.status)));
-    return list.filter((o) => coordsFor(o, regions));
+    // new/review — карта заявок в «Заявках»; после approve заявка появляется здесь
+    const list = realOrders.filter((o) => o.status !== 'new' && o.status !== 'review');
+    const filtered = list.filter((o) => (showFinished ? true : ACTIVE.includes(o.status)));
+    return filtered.filter((o) => coordsFor(o, regions));
   }, [realOrders, regions, showFinished]);
 
   const onShift = useMemo(
@@ -420,7 +420,7 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
       const popup = `<div style="font-family:-apple-system,sans-serif;min-width:190px;">
         <div style="font-size:9px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:${color};margin-bottom:3px;">${online ? 'На смене' : 'Перерыв'}</div>
         <div style="font-size:13px;font-weight:800;color:#18181b;">${esc(master.name || 'Мастер')}</div>
-        <div style="font-size:10.5px;color:#71717a;margin-top:3px;">${master.location_source === 'gps' ? 'GPS-позиция' : 'Центр города (без GPS)'}</div>
+        <div style="font-size:10.5px;color:#71717a;margin-top:3px;">${master.location_source === 'gps' ? 'GPS-позиция' : 'Геопозиция не определена'}</div>
         ${master.started_at ? `<div style="font-size:10.5px;color:#71717a;margin-top:3px;">Смена с ${formatClock(master.started_at)}</div>` : ''}
         ${order ? `<div style="font-size:11px;color:#18181b;font-weight:700;margin-top:7px;">Заказ: ${esc(order.service_name || '')}</div>` : ''}
         <div style="font-size:9px;color:#a1a1aa;margin-top:7px;">Данные ${formatClock(Date.parse(master.updated_at))}</div>
@@ -518,8 +518,9 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
           <div>
             <h2 className="text-[14px] font-bold text-zinc-900">Все заказы и мастера на карте</h2>
             <p className="text-[11px] text-zinc-500 mt-0.5">
-              {counts.accepted ? `${counts.accepted} в работе · ` : ''}{counts.new || 0} новых · {onShift.length} на смене
+              {counts.accepted ? `${counts.accepted} в работе · ` : ''}{onShift.length} на смене
               {lateActive ? ` · ${lateActive} с опозданием` : ''}
+              {' · '}<span className="text-zinc-400">заявки на модерации — в «Заявках»</span>
             </p>
           </div>
           <button
@@ -549,7 +550,6 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
           </button>
         </div>
         <div className="flex flex-wrap gap-1.5 mt-2">
-          <Legend color="#0EA5E9" label="Новая" />
           <Legend color="#10B981" label="Одобрена" />
           <Legend color="#8B5CF6" label="В работе" />
           <Legend color="#F97316" label="К оплате" />
@@ -646,7 +646,7 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
                     <span className="block text-[10px] text-zinc-500 truncate">
                       {m.status === 'on' ? 'На смене' : 'Перерыв'}
                       {m.started_at ? ` · с ${formatClock(m.started_at)}` : ''}
-                      {m.location_source === 'city' ? ' · без GPS' : ''}
+                      {m.location_source !== 'gps' ? ' · без геопозиции' : ''}
                       {order ? ` · ${order.service_name || 'заказ'}` : ''}
                     </span>
                   </span>
@@ -902,7 +902,7 @@ function MasterCard({
       <div className="grid grid-cols-2 gap-2 mt-3">
         <Info label="ID" value={masterId} />
         <Info label="Смена" value={presence?.started_at ? `с ${formatClock(presence.started_at)}` : '—'} />
-        <Info label="Позиция" value={presence ? (presence.location_source === 'gps' ? 'GPS' : 'центр города') : 'нет данных'} />
+        <Info label="Позиция" value={presence ? (presence.location_source === 'gps' ? 'GPS' : 'нет геопозиции') : 'нет данных'} />
         <Info label="Данные" value={presence ? formatClock(Date.parse(presence.updated_at)) : '—'} />
       </div>
 

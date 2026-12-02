@@ -22,6 +22,7 @@ type Props = {
 export default function ContractAccept({ type, subjectKey, checked, onChange, className = '' }: Props) {
   const agreement = AGREEMENTS[type as AgreementId];
   const [already, setAlready] = useState<{ at: string; version: string } | null>(null);
+  const [staleAt, setStaleAt] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
 
   const key = String(subjectKey || '').replace(/\D/g, '');
@@ -31,6 +32,7 @@ export default function ContractAccept({ type, subjectKey, checked, onChange, cl
     let alive = true;
     if (!hasKey) {
       setAlready(null);
+      setStaleAt(null);
       return;
     }
     setChecking(true);
@@ -38,14 +40,25 @@ export default function ContractAccept({ type, subjectKey, checked, onChange, cl
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!alive) return;
-        if (d?.signed) {
+        if (d?.signed && (!d.version || d.version === AGREEMENT_VERSION)) {
+          // Подпись текущей редакции — акцепт засчитан, форма открывается
           setAlready({ at: d.at, version: d.version || AGREEMENT_VERSION });
+          setStaleAt(null);
           onChange(true);
+        } else if (d?.signed) {
+          // Подпись прошлой редакции — нужен акцепт новой версии
+          setAlready(null);
+          setStaleAt(d.at || '');
         } else {
           setAlready(null);
+          setStaleAt(null);
         }
       })
-      .catch(() => alive && setAlready(null))
+      .catch(() => {
+        if (!alive) return;
+        setAlready(null);
+        setStaleAt(null);
+      })
       .finally(() => alive && setChecking(false));
     return () => {
       alive = false;
@@ -95,6 +108,13 @@ export default function ContractAccept({ type, subjectKey, checked, onChange, cl
       <span className="text-[11px] leading-snug text-zinc-500">
         {checking ? 'Проверяем подписи…' : (
           <>
+            {staleAt ? (
+              <>
+                Договор обновлён (прошлая редакция принята{' '}
+                {new Date(staleAt).toLocaleDateString('ru-RU')}) — отметьте согласие с новой
+                редакцией (v{AGREEMENT_VERSION}).{' '}
+              </>
+            ) : null}
             Ознакомлен(а) и <b className="text-zinc-700">{agreement.checkboxLabel}</b> (v
             {AGREEMENT_VERSION}) —{' '}
             <Link

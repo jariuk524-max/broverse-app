@@ -36,20 +36,27 @@ export async function createOrderInSupabase(payload: {
   cityLng?: number;
   /** 152-ФЗ: момент согласия пользователя (форма без галочки не отправляется) */
   consentAt?: string;
+  /** Акцепт договора-оферты при первой заявке: версия/дата из реестра подписей */
+  contractVersion?: string;
+  contractAt?: string;
   /** выбранный клиентом визит — для тайминга и контроля опозданий */
   visitDate?: string;
   visitTime?: string;
   visitTimeSlot?: string;
   /** фото от клиента (dataURL) — мастер видит их в карточке заказа до принятия */
   photos?: string[];
+  /** Точный адрес: координаты из геокодинга. При true без координат — честный null,
+   *  без фейкового «центра города + случайное смещение» (правило «без выдуманных данных») */
+  exactCoords?: boolean;
 }) {
+  const exact = !!payload.exactCoords;
   const { data, error } = await getSupabase()
     .from('orders')
     .insert({
       service_name: payload.title,
       address: payload.address || '',
-      lat: payload.lat || (payload.cityLat || 55.7558) + (Math.random() - 0.5) * 0.04,
-      lng: payload.lng || (payload.cityLng || 37.6173) + (Math.random() - 0.5) * 0.04,
+      lat: exact ? payload.lat ?? null : payload.lat || (payload.cityLat || 55.7558) + (Math.random() - 0.5) * 0.04,
+      lng: exact ? payload.lng ?? null : payload.lng || (payload.cityLng || 37.6173) + (Math.random() - 0.5) * 0.04,
       client_name: payload.client_name || '',
       client_phone: payload.client_phone || '',
       status: 'new',
@@ -69,6 +76,15 @@ export async function createOrderInSupabase(payload: {
           : {}),
         ...(payload.consentAt
           ? { consent: { personal_data: true, cookies: true, at: payload.consentAt } }
+          : {}),
+        ...(payload.contractAt
+          ? {
+              contract: {
+                type: 'client',
+                version: payload.contractVersion || '',
+                at: payload.contractAt,
+              },
+            }
           : {}),
         ...(payload.visitDate ? { visit_date: payload.visitDate } : {}),
         ...(payload.visitTime ? { visit_time: payload.visitTime } : {}),

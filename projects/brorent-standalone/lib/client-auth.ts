@@ -31,6 +31,10 @@ type Attempt = {
   expires: number;
   tries: number;
   chat_id?: number | null;
+  /** Кнопка «✓ Подтвердить вход» нажата в чате — ждём возврата в приложение */
+  confirmed?: number;
+  /** Когда последний раз шли код/кнопка в чат (лимит повторных отправок) */
+  last_sent?: number;
 };
 
 type AuthStore = {
@@ -92,6 +96,23 @@ export async function createClientAttempt(rawPhone: unknown): Promise<CreateAtte
   const store = await loadStore(supabase);
 
   const now = Date.now();
+  // Живая попытка этого номера переиспользуется: форма не начинается заново,
+  // а если кнопка в чате уже нажата (confirmed) — просто отдаём att, поллинг доберёт сессию.
+  const liveConfirmed = Object.entries(store.attempts).find(
+    ([, a]) => a.phone === phone && a.expires > now && !!a.confirmed
+  );
+  const live = liveConfirmed || Object.entries(store.attempts).find(
+    ([, a]) => a.phone === phone && a.expires > now
+  );
+  if (live) {
+    const [reuseAtt, a] = live;
+    // повторная доставка в чат — не чаще раза в минуту (не плодим сообщения)
+    if (!a.confirmed && a.chat_id && now - (a.last_sent || a.created) >= SEND_COOLDOWN_MS) {
+      await sendClientCode(a.chat_id, a.code, reuseAtt);
+    }
+    return { ok: true, att: reuseAtt, sent: a.chat_id ? 'direct' : 'link' };
+  }
+
   const recent = Object.values(store.attempts).filter(
     (a) => a.phone === phone && now - a.created < 60 * 60 * 1000
   );
@@ -105,11 +126,11 @@ export async function createClientAttempt(rawPhone: unknown): Promise<CreateAtte
   const att = 'att_' + randomBytes(8).toString('hex');
   const code = String(Math.floor(100000 + Math.random() * 900000));
   const boundChat = store.bindings[phone] ?? null;
-  store.attempts[att] = { phone, code, created: now, expires: now + CODE_TTL_MS, tries: 0, chat_id: boundChat };
+  store.attempts[att] = { phone, code, created: now, expires: now + CODE_TTL_MS, tries: 0, chat_id: boundChat, last_sent: boundChat ? now : undefined };
   await saveStore(supabase, store);
 
   if (boundChat) {
-    await sendClientCode(boundChat, code);
+    await sendClientCode(boundChat, code, att);
     return { ok: true, att, sent: 'direct' };
   }
   return { ok: true, att, sent: 'link' };
@@ -123,11 +144,63 @@ export async function bindClientChat(attId: string, chatId: number): Promise<{ o
   if (!attempt || attempt.expires < Date.now()) return { ok: false };
 
   attempt.chat_id = chatId;
+  attempt.last_sent = Date.now();
   store.bindings[attempt.phone] = chatId;
   await saveStore(supabase, store);
 
-  await sendClientCode(chatId, attempt.code);
+  await sendClientCode(chatId, attempt.code, attId);
   return { ok: true, code: attempt.code };
+}
+
+/**
+ * Кнопка «✓ Подтвердить вход» в чате: владелец чата нажимает её — попытка
+ * помечается confirmed; сессию выдаёт check в приложении (одноразово, TTL попытки).
+ */
+export async function confirmClientAttempt(
+  attId: string,
+  chatId: number
+): Promise<{ ok: boolean; error?: string }> {
+  if (!/^att_[a-f0-9]{16}$/.test(attId)) return { ok: false, error: 'Ссылка недействительна' };
+  const supabase = getSupabase();
+  const store = await loadStore(supabase);
+  const attempt = store.attempts[attId];
+  if (!attempt || attempt.expires < Date.now()) {
+    return { ok: false, error: 'Время входа истекло — запросите код заново в приложении.' };
+  }
+  // кнопку может нажать только тот чат, в который бот отправлял сообщение
+  if (attempt.chat_id && Number(attempt.chat_id) !== Number(chatId)) {
+    return { ok: false, error: 'Эта ссылка была отправлена в другой чат.' };
+  }
+  if (!attempt.confirmed) {
+    attempt.confirmed = Date.now();
+    attempt.chat_id = chatId;
+    store.bindings[attempt.phone] = chatId;
+    await saveStore(supabase, store);
+  }
+  return { ok: true };
+}
+
+export type ClientConfirmResult =
+  | { ok: true; session: ClientSession }
+  | { ok: false; pending: boolean };
+
+/**
+ * Приложение забирает подтверждённую попытку → сессия (одноразово).
+ * pending — попытка ещё жива, но кнопку не нажимали: клиент продолжает ждать.
+ */
+export async function consumeClientConfirm(attId: string): Promise<ClientConfirmResult> {
+  if (!/^att_[a-f0-9]{16}$/.test(attId)) return { ok: false, pending: false };
+  const supabase = getSupabase();
+  const store = await loadStore(supabase);
+  const attempt = store.attempts[attId];
+  if (!attempt || attempt.expires < Date.now()) return { ok: false, pending: false };
+  if (!attempt.confirmed) return { ok: false, pending: true };
+
+  const session: ClientSession = { phone: attempt.phone };
+  if (attempt.chat_id) store.bindings[attempt.phone] = attempt.chat_id;
+  delete store.attempts[attId];
+  await saveStore(supabase, store);
+  return { ok: true, session };
 }
 
 export async function findClientAttempt(attId: string): Promise<{ phone: string } | null> {
@@ -210,8 +283,8 @@ export function readClientSession(value: string | undefined | null): ClientSessi
 
 export const CLIENT_SESSION_TTL_S = Math.floor(CLIENT_SESSION_TTL_MS / 1000);
 
-/** Код в чат клиента (@Broverse_ru_bot) */
-async function sendClientCode(chatId: number, code: string) {
+/** Код в чат клиента (@Broverse_ru_bot) + кнопка входа в один тап */
+async function sendClientCode(chatId: number, code: string, att?: string) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) {
     console.error('[client-auth] TELEGRAM_BOT_TOKEN not set — code:', code);
@@ -224,8 +297,16 @@ async function sendClientCode(chatId: number, code: string) {
       body: JSON.stringify({
         chat_id: chatId,
         text:
-          `🔐 Код входа в BroVerse: ${code}\n\n` +
-          `Действует 5 минут. Не сообщайте его никому — сотрудники BroVerse никогда не спрашивают код.`,
+          `🔐 Вход в BroVerse\n\n` +
+          `Нажмите кнопку ниже — приложение откроется само, копировать код не нужно.\n\n` +
+          `Код ${code} (действует 5 минут) — только если вводите вручную. Не сообщайте его никому — сотрудники BroVerse никогда не спрашивают код.`,
+        ...(att
+          ? {
+              reply_markup: {
+                inline_keyboard: [[{ text: '✓ Подтвердить вход', callback_data: `login:${att}` }]],
+              },
+            }
+          : {}),
       }),
     });
     if (!res.ok) console.error('[client-auth] sendMessage:', await res.text());

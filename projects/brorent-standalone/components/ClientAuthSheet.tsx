@@ -1,11 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, Send, Loader2, KeyRound, LogIn } from 'lucide-react';
 import Link from 'next/link';
 import type { ClientSession } from '@/lib/client-auth';
 
 type Step = 'phone' | 'code';
+
+/** Вход переживает уход в чат бота: att+телефон живут в sessionStorage 15 минут */
+const AUTH_ATT_KEY = 'bv_auth_att';
+type SavedAuth = { att: string; phone: string; sent: boolean; start: string; ts: number };
 
 function formatPhoneInput(raw: string): string {
   let d = raw.replace(/\D/g, '');
@@ -47,6 +51,68 @@ export default function ClientAuthSheet({
   const [resendIn, setResendIn] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+
+  // onDone — из пропсов, держим стабильную ссылку для поллинга
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+
+  // Возврат из чата бота (перезагрузка WebView) — восстанавливаем шаг ожидания
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(AUTH_ATT_KEY);
+      if (!raw) return;
+      const s = JSON.parse(raw) as SavedAuth;
+      if (!s?.att || Date.now() - (s.ts || 0) > 15 * 60 * 1000) {
+        sessionStorage.removeItem(AUTH_ATT_KEY);
+        return;
+      }
+      setAtt(s.att);
+      setPhone((p) => s.phone || p);
+      setSentDirect(!!s.sent);
+      setStartLink(s.start || '');
+      setStep('code');
+    } catch {
+      /* sessionStorage недоступен — просто начинаем с телефона */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Поллинг: нажали «✓ Подтвердить вход» в чате → входим автоматически
+  useEffect(() => {
+    if (step !== 'code' || !att) return;
+    let alive = true;
+    let expired = false;
+    const tick = async () => {
+      if (!alive || expired) return;
+      try {
+        const r = await fetch('/api/client-auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'check', att }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!alive) return;
+        if (d.ok) {
+          try { sessionStorage.removeItem(AUTH_ATT_KEY); } catch { /* ignore */ }
+          onDoneRef.current(d.session as ClientSession);
+          return;
+        }
+        if (d.pending === false) {
+          expired = true;
+          setWaiting(false);
+          setError('Время входа истекло — запросите заново');
+          return;
+        }
+        setWaiting(true);
+      } catch {
+        /* сеть моргнула — следующий тик повторит */
+      }
+    };
+    tick();
+    const t = setInterval(tick, 2000);
+    return () => { alive = false; clearInterval(t); };
+  }, [step, att]);
 
   const resendActive = resendIn > 0;
   useEffect(() => {
@@ -86,6 +152,12 @@ export default function ClientAuthSheet({
       setCode('');
       setStep('code');
       setResendIn(60);
+      try {
+        sessionStorage.setItem(
+          AUTH_ATT_KEY,
+          JSON.stringify({ att: d.att, phone, sent: d.sent === 'direct', start: d.start || '', ts: Date.now() })
+        );
+      } catch { /* приватный режим — работаем без восстановления */ }
     } catch {
       setError('Сеть недоступна — попробуйте позже');
     } finally {
@@ -111,6 +183,7 @@ export default function ClientAuthSheet({
         setError(d.error || 'Неверный код');
         return;
       }
+      try { sessionStorage.removeItem(AUTH_ATT_KEY); } catch { /* ignore */ }
       onDone(d.session as ClientSession);
     } catch {
       setError('Сеть недоступна — попробуйте позже');
@@ -165,30 +238,46 @@ export default function ClientAuthSheet({
               <div className="flex items-center justify-between">
                 <button
                   type="button"
-                  onClick={() => { setStep('phone'); setError(''); }}
+                  onClick={() => {
+                    setStep('phone');
+                    setError('');
+                    setAtt('');
+                    try { sessionStorage.removeItem(AUTH_ATT_KEY); } catch { /* ignore */ }
+                  }}
                   className="text-[12px] font-semibold text-zinc-400 hover:text-zinc-600"
                 >
                   ← Изменить номер
                 </button>
                 <span className="text-[12px] font-semibold text-zinc-500">{phone}</span>
               </div>
-              {!sentDirect && startLink && (
-                <a
-                  href={startLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#00BCD4]/40 bg-[#E0F7FA]/60 py-3 text-sm font-bold text-[#0097A7] hover:bg-[#E0F7FA] transition-colors"
-                >
-                  <Send size={15} /> Открыть бота и получить код
-                </a>
-              )}
-              <p className="text-[12px] text-zinc-400 -mt-1">
-                {sentDirect ? 'Код отправлен в чат бота' : 'Введите код из чата бота'}
-              </p>
+              <a
+                href={startLink || 'https://t.me/Broverse_ru_bot'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#00BCD4] py-3.5 text-sm font-bold text-white hover:bg-[#0097A7] transition-colors active:scale-[0.98]"
+              >
+                <Send size={15} /> Открыть чат бота
+              </a>
+              <div className="rounded-2xl bg-[#E0F7FA]/60 border border-[#00BCD4]/25 px-3.5 py-3 text-center">
+                <p className="text-[12.5px] leading-snug text-[#00758a] font-semibold">
+                  В чате нажмите «✓ Подтвердить вход» — вернитесь сюда, войдёт само
+                </p>
+                <p className="mt-1.5 flex items-center justify-center gap-1.5 text-[11.5px] text-[#0097A7]">
+                  {waiting ? (
+                    <><span className="inline-block h-1.5 w-1.5 rounded-full bg-[#00BCD4] animate-pulse" /> Ждём подтверждения из чата…</>
+                  ) : (
+                    <>Ничего копировать не нужно — код только для ручного ввода</>
+                  )}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 pt-0.5">
+                <div className="h-px flex-1 bg-zinc-100" />
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-400">или введите код вручную</span>
+                <div className="h-px flex-1 bg-zinc-100" />
+              </div>
               <input
                 type="text"
                 inputMode="numeric"
-                autoFocus
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 onKeyDown={(e) => { if (e.key === 'Enter') verifyCode(); }}
@@ -200,10 +289,10 @@ export default function ClientAuthSheet({
                 type="button"
                 onClick={verifyCode}
                 disabled={busy}
-                className="w-full py-3.5 rounded-2xl bg-[#00BCD4] text-white text-sm font-bold hover:bg-[#0097A7] transition-all disabled:opacity-40 flex items-center justify-center gap-2 active:scale-[0.98]"
+                className="w-full py-3.5 rounded-2xl bg-zinc-900 text-white text-sm font-bold hover:bg-zinc-800 transition-all disabled:opacity-40 flex items-center justify-center gap-2 active:scale-[0.98]"
               >
                 {busy ? <Loader2 size={15} className="animate-spin" /> : <LogIn size={15} />}
-                Войти и продолжить
+                Войти по коду
               </button>
               <button
                 type="button"

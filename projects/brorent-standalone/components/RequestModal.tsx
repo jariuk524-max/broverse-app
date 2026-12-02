@@ -82,8 +82,9 @@ export default function RequestModal({
     if (!authSession) return;
     setSubmitting(true);
     setError('');
-    // Акцепт оферты фиксируется в реестре (галка + подстраховка при отправке)
-    await recordContract('client', phone, serviceName, 'order').catch(() => {});
+    // Акцепт оферты фиксируется в реестре (галка + подстраховка при отправке);
+    // дата/версия подписи уходят в metadata заявки — доказательство акцепта
+    const contractSig = await recordContract('client', phone, serviceName, 'order').catch(() => null);
     const res = await createServiceRequest({
       serviceName: `${brand} — ${serviceName}`,
       clientPhone: phone.trim(),
@@ -93,6 +94,8 @@ export default function RequestModal({
       domain,
       city: activeCityName,
       cityId: activeCity,
+      contractVersion: contractSig?.version,
+      contractAt: contractSig?.at,
     });
     setSubmitting(false);
     if (res) {

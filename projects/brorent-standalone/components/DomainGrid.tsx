@@ -3,13 +3,15 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import Header from '@/components/Header';
+import WelcomeSplash from '@/components/WelcomeSplash';
 import SmartSearch from '@/components/SmartSearch';
 import OrderModal, { type OrderServiceItem } from '@/components/OrderModal';
+import MasterProfileModal from '@/components/MasterProfileModal';
 import RequestModal from '@/components/RequestModal';
 import AssistWidget from '@/components/AssistWidget';
 import CityMetaLine from '@/components/CityMetaLine';
 import { ChevronRight, Shield, Star, Clock, CheckCircle2, Wrench, Phone, Sparkles } from 'lucide-react';
-import { masterAdFallbackImage, type MasterAd } from '@/lib/master-ads';
+import { masterAdFallbackImage, formatExperience, nameDative, type MasterAd } from '@/lib/master-ads';
 import { useCityId, masterInCity } from '@/lib/city';
 import { useRegions } from '@/lib/use-regions';
 import { GARDEN_CATEGORIES } from '@/data/garden-services';
@@ -129,13 +131,16 @@ type CategoryCard = {
   art?: string;
 };
 
+/** Версия обложек — бамп при замене PNG, чтобы Telegram WebView не отдавал кэш */
+const ART_V = '20261120-1';
+
 const CATEGORIES: CategoryCard[] = [
-  { id: 'wash', label: 'BroWash', tagline: 'Химчистка как искусство', desc: 'Диваны, матрасы, ковры и салоны авто — глубокая чистка с выездом', color: '#4285F4', bg: '#EBF3FF', chips: ['От 350 ₽', 'Выезд от 1 ч'], mascot: '/sites/browash.png' },
-  { id: 'build', label: 'BroBuild', tagline: 'Дом починим под ключ', desc: 'Ремонт квартир, сантехника, электрика и бытовая техника', color: '#EA4335', bg: '#FDECEA', chips: ['Смета за 15 мин', 'Гарантия'], art: '/sites/brobuild.png' },
-  { id: 'frame', label: 'BroFrame', tagline: 'Живая электроника', desc: 'Экраны смартфонов, ноутбуки, роботы и сетевое оборудование', color: '#FBBC05', bg: '#FEF7E0', chips: ['Ремонт от 30 мин', 'Оригинальные детали'], art: '/sites/broframe.png' },
-  { id: 'move', label: 'BroMove', tagline: 'Переезд без хлопот', desc: 'Квартирные и офисные переезды, сборка мебели, грузоперевозки', color: '#34A853', bg: '#E8F5E9', chips: ['Подача от 1 ч', 'Экипаж 2+'], art: '/sites/bromove.png' },
-  { id: 'rent', label: 'BroRent', tagline: 'Инструмент напрокат', desc: 'Профессиональный инструмент и техника посуточно с доставкой', color: '#00BCD4', bg: '#E0F7FA', chips: ['От 500 ₽/день', 'Доставка'], art: '/sites/brorent.png' },
-  { id: 'garden', label: 'BroGarden', tagline: 'Всё зелёное — у нас', desc: 'Озеленение, стрижка газонов и уборка снега на участке', color: '#16A34A', bg: '#E7F6EC', chips: ['Сезон 24/7', 'Участок под ключ'], art: '/sites/brogarden.png' },
+  { id: 'wash', label: 'BroWash', tagline: 'Химчистка как искусство', desc: 'Диваны, матрасы, ковры и салоны авто — глубокая чистка с выездом', color: '#4285F4', bg: '#EBF3FF', chips: ['От 350 ₽', 'Выезд от 1 ч'], art: `/sites/browash.png?v=${ART_V}` },
+  { id: 'build', label: 'BroBuild', tagline: 'Дом починим под ключ', desc: 'Ремонт квартир, сантехника, электрика и бытовая техника', color: '#EA4335', bg: '#FDECEA', chips: ['Смета за 15 мин', 'Гарантия'], art: `/sites/brobuild.png?v=${ART_V}` },
+  { id: 'frame', label: 'BroFrame', tagline: 'Живая электроника', desc: 'Экраны смартфонов, ноутбуки, роботы и сетевое оборудование', color: '#FBBC05', bg: '#FEF7E0', chips: ['Ремонт от 30 мин', 'Оригинальные детали'], art: `/sites/broframe.png?v=${ART_V}` },
+  { id: 'move', label: 'BroMove', tagline: 'Переезд без хлопот', desc: 'Квартирные и офисные переезды, сборка мебели, грузоперевозки', color: '#34A853', bg: '#E8F5E9', chips: ['Подача от 1 ч', 'Экипаж 2+'], art: `/sites/bromove.png?v=${ART_V}` },
+  { id: 'rent', label: 'BroRent', tagline: 'Инструмент напрокат', desc: 'Профессиональный инструмент и техника посуточно с доставкой', color: '#00BCD4', bg: '#E0F7FA', chips: ['От 500 ₽/день', 'Доставка'], art: `/sites/brorent.png?v=${ART_V}` },
+  { id: 'garden', label: 'BroGarden', tagline: 'Всё зелёное — у нас', desc: 'Озеленение, стрижка газонов и уборка снега на участке', color: '#16A34A', bg: '#E7F6EC', chips: ['Сезон 24/7', 'Участок под ключ'], art: `/sites/brogarden.png?v=${ART_V}` },
 ];
 
 const TRUST_ITEMS = [
@@ -152,8 +157,11 @@ const HOW_IT_WORKS = [
   { num: '04', title: 'Принимайте и платите', desc: 'Проверьте результат — оплата только после приёмки', chips: ['Оплата после работы', 'Гарантия 12 месяцев'], color: '#34A853', bg: '#E8F5E9' },
 ];
 
-function ServiceDetailModal({ service, onOrder, onClose }: { service: OrderServiceItem; onOrder: () => void; onClose: () => void }) {
+function ServiceDetailModal({ service, onOrder, onClose, onOpenProfile }: { service: OrderServiceItem; onOrder: () => void; onClose: () => void; onOpenProfile?: () => void }) {
   const [visible, setVisible] = useState(false);
+  const gallery = (service.photos || []).filter(Boolean);
+  const [photoIdx, setPhotoIdx] = useState(0);
+  const mainPhoto = gallery[photoIdx] || service.image;
   useEffect(() => { requestAnimationFrame(() => requestAnimationFrame(() => setVisible(true))); }, []);
   const handleClose = useCallback(() => { setVisible(false); setTimeout(onClose, 300); }, [onClose]);
   return (
@@ -161,10 +169,25 @@ function ServiceDetailModal({ service, onOrder, onClose }: { service: OrderServi
       <div className={`absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-300 ${visible ? 'opacity-100' : 'opacity-0'}`} onClick={handleClose} />
       <div className={`relative w-full sm:max-w-[420px] mx-4 bg-white rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden transition-all duration-300 ease-out max-h-[90vh] overflow-y-auto ${visible ? 'translate-y-0 opacity-100 scale-100' : 'translate-y-full sm:translate-y-8 opacity-0 scale-95'}`}>
         <div className="relative aspect-[16/10] overflow-hidden bg-zinc-100">
-          <img src={service.image} alt={service.name} className="w-full h-full object-cover" />
+          <img src={mainPhoto} alt={service.name} className="w-full h-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
           <button type="button" onClick={handleClose} className="absolute top-3 right-3 p-2 rounded-full bg-black/40 backdrop-blur-sm text-white hover:bg-black/60 transition-colors"><span className="text-sm">✕</span></button>
-          <div className="absolute bottom-3 left-3 right-3">
+          {gallery.length > 1 && (
+            <div className="absolute bottom-3 right-3 flex gap-1.5">
+              {gallery.map((p, i) => (
+                <button
+                  key={`${i}-${p.slice(0, 16)}`}
+                  type="button"
+                  onClick={() => setPhotoIdx(i)}
+                  aria-label={`Фото ${i + 1}`}
+                  className={`h-8 w-8 overflow-hidden rounded-md border-2 transition-all ${i === photoIdx ? 'border-white scale-105' : 'border-white/40 opacity-70'}`}
+                >
+                  <img src={p} alt="" className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="absolute bottom-3 left-3 right-3" style={gallery.length > 1 ? { paddingRight: '7rem' } : undefined}>
             <span className="inline-block px-2.5 py-1 rounded-full bg-black/40 backdrop-blur-sm text-[10px] font-bold text-white mb-2">{service.brand} • {service.time}</span>
             <h2 className="text-lg font-black text-white leading-tight" style={{ textShadow: '0 2px 8px rgba(0,0,0,0.5)' }}>{service.name}</h2>
           </div>
@@ -173,19 +196,45 @@ function ServiceDetailModal({ service, onOrder, onClose }: { service: OrderServi
           {service.isMaster && service.masterName && (
             <div className="mb-4 rounded-[18px] bg-[#F2F2F7] p-3.5">
               <div className="flex items-center gap-3">
-                <span className="w-12 h-12 rounded-full bg-white overflow-hidden flex items-center justify-center shrink-0 shadow-sm">
-                  {service.masterProfile?.photo ? (
-                    <img src={service.masterProfile.photo} alt={service.masterName} className="w-full h-full object-cover" />
-                  ) : (
-                    <span className="text-lg font-black text-zinc-500">{service.masterName.charAt(0).toUpperCase()}</span>
-                  )}
-                </span>
+                {/* Аватар мастера — тап открывает профиль (фото работ, услуги, отзывы) */}
+                {onOpenProfile ? (
+                  <button
+                    type="button"
+                    onClick={onOpenProfile}
+                    title="Открыть профиль мастера"
+                    aria-label="Открыть профиль мастера"
+                    className="w-12 h-12 rounded-full bg-white overflow-hidden flex items-center justify-center shrink-0 shadow-sm ring-2 ring-transparent hover:ring-[#00BCD4] transition-all cursor-pointer"
+                  >
+                    {service.masterProfile?.photo ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={service.masterProfile.photo} alt={service.masterName} className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-lg font-black text-zinc-500">{service.masterName.charAt(0).toUpperCase()}</span>
+                    )}
+                  </button>
+                ) : (
+                  <span className="w-12 h-12 rounded-full bg-white overflow-hidden flex items-center justify-center shrink-0 shadow-sm">
+                    {service.masterProfile?.photo ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={service.masterProfile.photo} alt={service.masterName} className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-lg font-black text-zinc-500">{service.masterName.charAt(0).toUpperCase()}</span>
+                    )}
+                  </span>
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <p className="text-[15px] font-bold text-zinc-900 truncate">{service.masterName}</p>
-                    <span className="flex items-center gap-0.5 text-[11px] font-bold text-amber-500 shrink-0">
-                      <Star size={11} fill="currentColor" />{(service.masterProfile?.rating ?? 5).toFixed(1)}
-                    </span>
+                    {typeof service.masterProfile?.rating === 'number' ? (
+                      <span className="flex items-center gap-0.5 text-[11px] font-bold text-amber-500 shrink-0">
+                        <Star size={11} fill="currentColor" />{service.masterProfile.rating.toFixed(1)}
+                        {service.masterProfile.reviewsCount ? (
+                          <span className="text-zinc-400 font-semibold">· {service.masterProfile.reviewsCount} отз.</span>
+                        ) : null}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold text-zinc-400 shrink-0">Нет оценок</span>
+                    )}
                   </div>
                   <p className="text-[11px] text-zinc-500 truncate">
                     {[service.masterProfile?.specialization, service.masterProfile?.city].filter(Boolean).join(' · ') || 'Мастер BroVerse'}
@@ -202,13 +251,22 @@ function ServiceDetailModal({ service, onOrder, onClose }: { service: OrderServi
                   <span className="px-2.5 py-1 rounded-full bg-white text-[11px] font-semibold text-zinc-700">📌 {service.directionLabel}</span>
                 )}
                 {service.masterProfile?.experience && (
-                  <span className="px-2.5 py-1 rounded-full bg-white text-[11px] font-semibold text-zinc-600">Опыт: {service.masterProfile.experience}</span>
+                  <span className="px-2.5 py-1 rounded-full bg-white text-[11px] font-semibold text-zinc-600">Опыт: {formatExperience(service.masterProfile.experience)}</span>
                 )}
                 {service.masterProfile?.city && (
                   <span className="px-2.5 py-1 rounded-full bg-white text-[11px] font-semibold text-zinc-600">{service.masterProfile.city}</span>
                 )}
                 <span className="px-2.5 py-1 rounded-full bg-white text-[11px] font-semibold text-zinc-600">Проверен BroVerse</span>
               </div>
+              {onOpenProfile && service.isMaster && service.masterId && (
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  className="mt-2.5 w-full py-2.5 rounded-xl bg-white border border-zinc-200 text-[12px] font-bold text-zinc-900 hover:bg-zinc-50 active:bg-zinc-100 transition-colors"
+                >
+                  Профиль мастера и фото работ →
+                </button>
+              )}
               {service.masterProfile?.about && (
                 <p className="mt-2 text-[12px] leading-relaxed text-zinc-600">{service.masterProfile.about}</p>
               )}
@@ -225,8 +283,17 @@ function ServiceDetailModal({ service, onOrder, onClose }: { service: OrderServi
             <div className="flex items-center gap-2.5"><CheckCircle2 size={14} className="text-emerald-500 shrink-0" /><span className="text-[13px] text-zinc-600">Гарантия до 12 месяцев</span></div>
           </div>
         </div>
-        <div className="sticky bottom-0 bg-white border-t border-zinc-100 p-4">
-          <button type="button" onClick={() => { handleClose(); setTimeout(onOrder, 300); }} className="w-full py-3.5 rounded-2xl bg-zinc-900 text-white text-sm font-bold hover:bg-zinc-800 transition-all duration-200 active:scale-[0.98]">Заказать от {service.price} ₽</button>
+        <div className="sticky bottom-0 bg-white border-t border-zinc-100 p-4 space-y-2">
+          {service.isMaster && service.masterName ? (
+            /* У мастера — одна кнопка с именем в дательном падеже (по полу из анкеты) */
+            <button type="button" onClick={() => { handleClose(); setTimeout(onOrder, 300); }} className="w-full py-3.5 rounded-2xl bg-zinc-900 text-white text-sm font-bold hover:bg-zinc-800 transition-all duration-200 active:scale-[0.98]">
+              Оставить заявку {nameDative(service.masterName, service.masterProfile?.gender)}
+            </button>
+          ) : (
+            <button type="button" onClick={() => { handleClose(); setTimeout(onOrder, 300); }} className="w-full py-3.5 rounded-2xl bg-zinc-900 text-white text-sm font-bold hover:bg-zinc-800 transition-all duration-200 active:scale-[0.98]">
+              Заказать от {service.price} ₽
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -234,6 +301,7 @@ function ServiceDetailModal({ service, onOrder, onClose }: { service: OrderServi
 }
 
 function adToOrderItem(ad: MasterAd): OrderServiceItem {
+  const photos = (ad.photos || []).filter(Boolean);
   return {
     name: ad.title,
     desc: ad.description || `Услуга мастера ${ad.master.name}`.trim(),
@@ -243,7 +311,8 @@ function adToOrderItem(ad: MasterAd): OrderServiceItem {
     color: ad.color,
     icon: '🛠️',
     time: 'Мастер',
-    image: ad.photos?.[0] || masterAdFallbackImage(ad.domain),
+    image: photos[0] || masterAdFallbackImage(ad.domain),
+    photos,
     isMaster: true,
     masterId: ad.master.id,
     masterName: ad.master.name,
@@ -256,7 +325,9 @@ function adToOrderItem(ad: MasterAd): OrderServiceItem {
       experience: ad.master.experience,
       specialization: ad.master.specialization,
       about: ad.master.about,
-      rating: ad.master.rating ?? 5,
+      rating: ad.master.rating,
+      reviewsCount: ad.master.reviews_count ?? 0,
+      gender: ad.master.gender,
     },
   };
 }
@@ -265,6 +336,8 @@ export default function DomainGrid() {
   const [selectedService, setSelectedService] = useState<OrderServiceItem | null>(null);
   const [detailService, setDetailService] = useState<OrderServiceItem | null>(null);
   const [showRequest, setShowRequest] = useState(false);
+  /** Открытый аккаунт мастера (профиль + фото работ) */
+  const [profileMaster, setProfileMaster] = useState<{ id: string; name: string } | null>(null);
   const [filter, setFilter] = useState<string>('all');
   const [services, setServices] = useState<OrderServiceItem[]>([]);
   const [garden, setGarden] = useState<OrderServiceItem[]>([]);
@@ -397,6 +470,8 @@ export default function DomainGrid() {
 
   return (
     <div className="min-h-screen bg-[#F2F2F7]">
+      {/* Приветственный сплэш при входе на главную — логотип как у мастеров */}
+      <WelcomeSplash />
       <Header />
       <SmartSearch query={query} onQueryChange={setQuery} onMasterAdClick={(ad) => setSelectedService(adToOrderItem(ad))} />
 
@@ -651,10 +726,16 @@ export default function DomainGrid() {
                 onClick={() => setDetailService(service)}
                 className="group relative text-left rounded-[20px] md:rounded-[24px] border border-white/20 overflow-hidden hover:shadow-xl hover:-translate-y-1 transition-all duration-300 bg-white/80 backdrop-blur-md"
               >
-                <div className="relative aspect-[16/10] overflow-hidden bg-zinc-100">
+                {/* У карточек мастеров фото крупнее (4/3) — работы видно лучше */}
+                <div className={`relative overflow-hidden bg-zinc-100 ${service.isMaster ? 'aspect-[4/3]' : 'aspect-[16/10]'}`}>
                   <img src={service.image} alt={service.name} loading="lazy" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
                   <span className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-sm text-[11px] font-semibold text-white">{service.brand}</span>
+                  {service.isMaster && (service.photos || []).length > 1 && (
+                    <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-sm text-[10px] font-semibold text-white">
+                      Фото {(service.photos || []).length}
+                    </span>
+                  )}
                   {service.isMaster ? (
                     <span className="absolute bottom-2.5 left-2.5 flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-sm text-[11px] font-semibold text-zinc-900">
                       <Wrench size={11} className="text-zinc-500" /> Мастер{service.directionLabel ? ` · ${service.directionLabel}` : ''}
@@ -667,19 +748,40 @@ export default function DomainGrid() {
                   <p className="text-sm font-semibold text-zinc-900 group-hover:text-zinc-950 transition-colors leading-snug line-clamp-1">{service.name}</p>
                   <p className="text-xs text-zinc-500 mt-1 line-clamp-1">{service.desc}</p>
                   {service.isMaster && service.masterName && (
-                    <div className="flex items-center gap-1.5 mt-2">
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      title="Открыть профиль мастера"
+                      aria-label={`Профиль мастера ${service.masterName}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (service.masterId) setProfileMaster({ id: service.masterId, name: service.masterName || '' });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (service.masterId) setProfileMaster({ id: service.masterId, name: service.masterName || '' });
+                        }
+                      }}
+                      className="group/profile flex w-full items-center gap-1.5 mt-2 cursor-pointer rounded-lg -mx-1 px-1 py-0.5 hover:bg-zinc-50 transition-colors"
+                    >
                       <span className="w-5 h-5 rounded-full bg-zinc-100 overflow-hidden flex items-center justify-center shrink-0">
                         {service.masterProfile?.photo ? (
+                          // eslint-disable-next-line @next/next/no-img-element
                           <img src={service.masterProfile.photo} alt={service.masterName} className="w-full h-full object-cover" />
                         ) : (
                           <span className="text-[9px] font-bold text-zinc-500">{service.masterName.charAt(0).toUpperCase()}</span>
                         )}
                       </span>
-                      <span className="text-xs font-medium text-zinc-600 truncate">{service.masterName}</span>
-                      <span className="flex items-center gap-0.5 text-[11px] font-bold text-amber-500 shrink-0">
-                        <Star size={11} fill="currentColor" />{(service.masterProfile?.rating ?? 5).toFixed(1)}
-                      </span>
-                    </div>
+                      <span className="min-w-0 flex-1 text-xs font-medium text-zinc-600 truncate">{service.masterName}</span>
+                      {typeof service.masterProfile?.rating === 'number' && (
+                        <span className="flex items-center gap-0.5 text-[11px] font-bold text-amber-500 shrink-0">
+                          <Star size={11} fill="currentColor" />{service.masterProfile.rating.toFixed(1)}
+                        </span>
+                      )}
+                      <ChevronRight size={13} className="text-zinc-300 group-hover/profile:text-zinc-600 group-hover/profile:translate-x-0.5 transition-all shrink-0" />
+                    </span>
                   )}
                   <div className="flex items-center justify-between mt-2.5">
                     <span className="text-[15px] font-extrabold text-zinc-900">от {service.price} ₽</span>
@@ -769,7 +871,29 @@ export default function DomainGrid() {
 
       </main>
 
-      {detailService && <ServiceDetailModal service={detailService} onOrder={() => setSelectedService(detailService)} onClose={() => setDetailService(null)} />}
+      {detailService && (
+        <ServiceDetailModal
+          service={detailService}
+          onOrder={() => setSelectedService(detailService)}
+          onClose={() => setDetailService(null)}
+          onOpenProfile={
+            detailService.isMaster && detailService.masterId
+              ? () => setProfileMaster({ id: detailService.masterId!, name: detailService.masterName || '' })
+              : undefined
+          }
+        />
+      )}
+      {profileMaster && (
+        <MasterProfileModal
+          masterId={profileMaster.id}
+          placeholderName={profileMaster.name}
+          onOrderAd={(ad) => {
+            setProfileMaster(null);
+            setSelectedService(adToOrderItem(ad));
+          }}
+          onClose={() => setProfileMaster(null)}
+        />
+      )}
       {selectedService && <OrderModal service={selectedService} onClose={() => setSelectedService(null)} />}
       {showRequest && (
         <RequestModal

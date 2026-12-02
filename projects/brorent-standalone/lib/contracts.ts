@@ -102,7 +102,10 @@ export async function signContract(input: SignInput): Promise<{ sig: ContractSig
   const existing = [...list].reverse().find(
     (s) => s.type === input.type && s.subject_key === key && s.contract === input.contract,
   );
-  if (existing) return { sig: existing, created: false };
+  // Подпись текущей версии уже есть — идемпотентно возвращаем её.
+  // Подпись прошлой версии — не помеха: добавляем новую запись (пересогласование
+  // при выходе новой редакции; findSignature вернёт последнюю запись).
+  if (existing && existing.version === AGREEMENT_VERSION) return { sig: existing, created: false };
 
   const sig: ContractSignature = {
     id: `sig-${Date.now().toString(36)}${Math.random().toString(16).slice(2, 8)}`,
@@ -141,7 +144,9 @@ export async function requireSignature(
   if (!key) return { ok: false, error: 'Некорректный идентификатор подписи' };
 
   const existing = await findSignature(type, key, contract);
-  if (existing) return { ok: true, sig: existing };
+  // Действующей считается подпись текущей версии; подпись прошлой редакции
+  // требует пересогласования (зафиксировать можно из payload с актуальной версией).
+  if (existing && existing.version === AGREEMENT_VERSION) return { ok: true, sig: existing };
 
   if (payloadVersion && String(payloadVersion) === AGREEMENT_VERSION) {
     try {

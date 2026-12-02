@@ -93,6 +93,12 @@ export type ServiceRequest = {
     /** заказ отменён — вернулся в общий пул, ждёт рематча */
     declined_by?: string;
     rematch_agreed?: boolean;
+    /** переговоры о цене: мастер назвал цену до взятия заказа */
+    master_price?: number;
+    master_price_at?: string;
+    /** клиент подтвердил цену мастер — можно брать заказ */
+    price_agreed?: boolean;
+    price_agreed_at?: string;
   } | null;
 };
 
@@ -121,6 +127,9 @@ export async function createServiceRequest(input: {
   /** регион из справочника «Города» — заявка показывается мастерам этого региона */
   city?: string;
   cityId?: string;
+  /** Акцепт договора-оферты при первой заявке: версия/дата из реестра подписей */
+  contractVersion?: string;
+  contractAt?: string;
 }): Promise<ServiceRequest | null> {
   const { data, error } = await getSupabase()
     .from('orders')
@@ -138,6 +147,15 @@ export async function createServiceRequest(input: {
         ...(input.city ? { city: input.city, city_id: input.cityId || '' } : {}),
         // 152-ФЗ: согласие получено чекбоксом до отправки формы
         consent: { personal_data: true, cookies: true, at: new Date().toISOString() },
+        ...(input.contractAt
+          ? {
+              contract: {
+                type: 'client',
+                version: input.contractVersion || '',
+                at: input.contractAt,
+              },
+            }
+          : {}),
       },
     })
     .select()
@@ -257,10 +275,19 @@ export async function getRequestSnapshot(id: string): Promise<{
   status: string;
   masterId: string | null;
   masterName: string | null;
+  /** Имя/фото/телефон мастера — открываются после «Заказ взял» и до закрытия заказа */
+  masterPhone: string | null;
+  masterPhoto: string | null;
   declinedBy: string | null;
   /** Клиент согласился искать другого мастера — заявка в общем пуле */
   rematchAgreed: boolean;
+  /** Причина/пункты отказа мастера (видна клиенту) */
+  declineReason: string | null;
   finalPrice: number | null;
+  /** Цена, названная мастером (переговоры до взятия заказа) */
+  masterPrice: number | null;
+  /** Клиент подтвердил цену — мастер может взять заказ */
+  priceAgreed: boolean;
   masterRequisites: { card?: string; account?: string; sbp?: string } | null;
   paymentConfirmedAt: string | null;
   /** Работа завершена (ждём оплату) — от этой метки также считается пауза до отзыва */
@@ -285,6 +312,21 @@ export async function agreeRequestRematch(id: string): Promise<boolean> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, action: 'agree_rematch' }),
+      cache: 'no-store',
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Клиент подтвердил цену, названную мастером — мастер может взять заказ */
+export async function agreeRequestPrice(id: string): Promise<boolean> {
+  try {
+    const res = await fetch('/api/order-status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, action: 'agree_price' }),
       cache: 'no-store',
     });
     return res.ok;
@@ -336,6 +378,12 @@ export async function forwardRequestToMaster(
     master_phone: master.phone || '',
     declined_by: null,
     forwarded_at: new Date().toISOString(),
+    // Новый мастер ещё не называл цену — переговоры начинаются заново
+    master_price: null,
+    price_agreed: false,
+    price_agreed_at: null,
+    // Старая причина отказа предыдущего мастера к новому не относится
+    decline_reason: null,
   };
   const { error } = await getSupabase().from('orders').update({ metadata }).eq('id', id);
   if (error) {
@@ -352,6 +400,19 @@ export async function forwardRequestToMaster(
     });
   } catch (err) {
     console.error('[Requests] order-notify failed:', err);
+  }
+  // Телефон нового мастера в заявку — из его анкеты (каталог телефон не отдаёт)
+  if (!master.phone) {
+    try {
+      await fetch('/api/master-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: id }),
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch (err) {
+      console.error('[Requests] master-link failed:', err);
+    }
   }
   return true;
 }

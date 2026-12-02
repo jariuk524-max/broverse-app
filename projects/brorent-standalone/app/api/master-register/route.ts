@@ -124,6 +124,8 @@ export async function POST(req: NextRequest) {
   }
 
   const specialization = String(body?.specialization || '').slice(0, 40);
+  // Пол мастера — для правильного склонения имени («Оставить заявку Евгению»)
+  const gender = body?.gender === 'male' || body?.gender === 'female' ? body.gender : '';
   const direction = SPEC_DIR[specialization] || specialization;
   const specLabel = SPEC_LABEL[specialization] || specialization;
   const expKey = String(body?.experience || '');
@@ -166,6 +168,7 @@ export async function POST(req: NextRequest) {
       experience: expYears,
       about,
       tax_status: taxStatus,
+      gender: gender || prev.gender || '',
       city,
       cities: cityId ? [cityId] : Array.isArray(prev.cities) ? prev.cities : [],
       training_passed: prev.training_passed ?? false,
@@ -197,6 +200,7 @@ export async function POST(req: NextRequest) {
       description,
       photo,
       tax_status: taxStatus,
+      ...(gender ? { gender } : {}),
       consent: {
         personal_data: true,
         cookies: true,

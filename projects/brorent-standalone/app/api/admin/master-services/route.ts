@@ -38,7 +38,11 @@ export async function PATCH(req: NextRequest) {
 
   const res = await fetch(MASTERS_API, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      // общий секрет с кабинетом мастеров — модерация статусов только отсюда
+      ...(process.env.MASTERS_SVC_SECRET ? { 'x-masters-svc-secret': process.env.MASTERS_SVC_SECRET } : {}),
+    },
     body: JSON.stringify({ id: String(body.id).slice(0, 200), status: body.status, ...(comment ? { comment } : {}) }),
   });
   const data = await res.json().catch(() => null);

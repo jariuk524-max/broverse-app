@@ -137,7 +137,7 @@ export default function MoveRequestModal({ presetService, onClose }: MoveRequest
     if (!authSession) return;
     setSubmitting(true);
     setError('');
-    await recordContract('client', phone, `BroMove — ${presetService || 'Расчёт переезда'}`, 'order').catch(() => {});
+    const contractSig = await recordContract('client', phone, `BroMove — ${presetService || 'Расчёт переезда'}`, 'order').catch(() => null);
     const res = await createServiceRequest({
       serviceName: `BroMove — ${presetService || 'Расчёт переезда'}`,
       clientName: name.trim(),
@@ -148,6 +148,8 @@ export default function MoveRequestModal({ presetService, onClose }: MoveRequest
       domain: 'move',
       city: city === 'Москва' ? 'Москва' : 'Московская область',
       cityId: city === 'Москва' ? 'moscow' : 'moscow-oblast',
+      contractVersion: contractSig?.version,
+      contractAt: contractSig?.at,
     });
     setSubmitting(false);
     if (res) setSubmitted(true);

@@ -40,11 +40,14 @@ const OPEN_API = [
   '/api/master-register', // регистрация мастера с сайта (/master) — реальный аккаунт + анкета
   '/api/contracts', // реестр подписей договоров (статус «принято» в формах)
   '/api/masters/ads', // «Наши мастера» на главной (публичный каталог анкет)
+  '/api/masters/profile', // аккаунт мастера: услуги, фото работ, отзывы
   '/api/chat',
   '/api/telegram-notify',
   '/api/order-status',
   '/api/order-chat',
   '/api/order-notify',
+  '/api/master-link', // телефон мастера в заявку после создания (до этого — чат)
+  '/api/geocode', // точный адрес клиента → координаты заявки на карте мастера
   '/api/browash',
   '/api/assist',
   '/api/lessons',

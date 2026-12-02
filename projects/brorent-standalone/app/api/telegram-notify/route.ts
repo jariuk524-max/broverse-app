@@ -95,6 +95,24 @@ export async function POST(req: Request) {
   }
 
   const supabase = createClient(url, key);
+  // Телефон мастера для уведомления — из анкеты (публичный каталог телефон не отдаёт)
+  const meta = order.metadata;
+  if (meta?.master_id && !meta.master_phone) {
+    try {
+      const { data: profiles } = await supabase
+        .from('orders')
+        .select('client_phone, metadata')
+        .eq('service_name', 'Анкета мастера');
+      const row = (profiles || []).find(
+        (r) => (r.metadata as { master_id?: string } | null)?.master_id === meta.master_id && r.client_phone
+      );
+      if (row?.client_phone) {
+        order = { ...order, metadata: { ...meta, master_phone: row.client_phone } };
+      }
+    } catch {
+      // без телефона уведомление всё равно уходит
+    }
+  }
   const { data: masters, error } = await supabase
     .from('masters')
     .select('telegram_id')

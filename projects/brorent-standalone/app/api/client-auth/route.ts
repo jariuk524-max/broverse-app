@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   CLIENT_SESSION_COOKIE, CLIENT_SESSION_TTL_S,
-  createClientAttempt, verifyClientAttempt, readClientSession, signClientSession,
+  createClientAttempt, verifyClientAttempt, consumeClientConfirm,
+  readClientSession, signClientSession,
 } from '@/lib/client-auth';
 
 export const dynamic = 'force-dynamic';
@@ -35,6 +36,24 @@ export async function POST(req: NextRequest) {
       const att = String(body?.att || '').slice(0, 64);
       const result = await verifyClientAttempt(att, body?.code);
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 401 });
+
+      const res = NextResponse.json({ ok: true, session: result.session });
+      res.cookies.set(CLIENT_SESSION_COOKIE, signClientSession(result.session), {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: CLIENT_SESSION_TTL_S,
+      });
+      return res;
+    }
+
+    // ── Проверка: кнопка «✓ Подтвердить вход» нажата в чате? ──────────
+    // Приложение опрашивает поллингом: ok → сессия на год; pending → ждём дальше.
+    if (action === 'check') {
+      const att = String(body?.att || '').slice(0, 64);
+      const result = await consumeClientConfirm(att);
+      if (!result.ok) return NextResponse.json({ ok: false, pending: result.pending });
 
       const res = NextResponse.json({ ok: true, session: result.session });
       res.cookies.set(CLIENT_SESSION_COOKIE, signClientSession(result.session), {

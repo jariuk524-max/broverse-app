@@ -6,5 +6,5 @@
 /** Реквизиты Оператора — заменить перед публичным запуском */
 export const AGREEMENT_OPERATOR_REQUISITES = 'ИП [ФИО], ИНН [ИНН], ОГРНИП [ОГРНИП], адрес регистрации: [адрес]';
 
-export const AGREEMENT_VERSION = '1.0';
-export const AGREEMENT_EFFECTIVE = '19 ноября 2026 г.';
+export const AGREEMENT_VERSION = '1.1';
+export const AGREEMENT_EFFECTIVE = '2 декабря 2026 г.';

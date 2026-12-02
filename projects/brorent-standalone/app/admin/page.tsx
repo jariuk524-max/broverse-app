@@ -7,7 +7,7 @@ import {
   LogOut, User, History, Plus, BarChart3, ListTodo, LayoutGrid,
   ChevronUp, ChevronDown, ChevronRight, Send, Search, Square, CheckSquare, X, Paperclip,
   Eye, RefreshCw, KeyRound, Users, GripVertical, Trash2, Camera, ImagePlus, Sparkles, Globe,
-  GraduationCap, Lightbulb, MapPin, TriangleAlert,
+  GraduationCap, Lightbulb, MapPin, TriangleAlert, Scale,
 } from 'lucide-react';
 import {
   listServiceRequests, getRequestSnapshot,
@@ -23,8 +23,10 @@ import HintsTab from '@/components/admin/HintsTab';
 import LessonsTab from '@/components/admin/LessonsTab';
 import RegionsTab from '@/components/admin/RegionsTab';
 import ContractsTab from '@/components/admin/ContractsTab';
+import LawyersTab from '@/components/admin/LawyersTab';
 import ContractStaffGate from '@/components/admin/ContractStaffGate';
 import OrdersMap from '@/components/admin/OrdersMap';
+import RequestsMap from '@/components/admin/RequestsMap';
 import { Onest } from 'next/font/google';
 
 const onest = Onest({ subsets: ['latin', 'cyrillic'], display: 'swap' });
@@ -38,7 +40,7 @@ type Session = {
   avatar_url?: string | null;
 };
 
-type TabId = 'overview' | 'orders' | 'map' | 'chat' | 'tasks' | 'promos' | 'finance' | 'masters' | 'feedback' | 'catalog' | 'mirror' | 'hints' | 'lessons' | 'regions' | 'audit' | 'team' | 'links' | 'contracts';
+type TabId = 'overview' | 'orders' | 'map' | 'chat' | 'tasks' | 'promos' | 'finance' | 'masters' | 'feedback' | 'catalog' | 'mirror' | 'hints' | 'lessons' | 'regions' | 'audit' | 'team' | 'links' | 'contracts' | 'lawyers';
 
 const TABS: { id: TabId; label: string; role: string | null }[] = [
   { id: 'overview', label: 'Обзор', role: null },
@@ -59,10 +61,11 @@ const TABS: { id: TabId; label: string; role: string | null }[] = [
   { id: 'team', label: 'Команда', role: 'team' },
   { id: 'links', label: 'Ссылки', role: 'team' },
   { id: 'contracts', label: 'Договоры', role: 'team' },
+  { id: 'lawyers', label: 'Юристы', role: 'team' },
 ];
 
 /** Руководящие разделы — только в кабинете руководителя (/chief) */
-const CHIEF_ONLY: TabId[] = ['team', 'audit', 'links', 'hints', 'lessons', 'regions', 'map', 'contracts'];
+const CHIEF_ONLY: TabId[] = ['team', 'audit', 'links', 'hints', 'lessons', 'regions', 'map', 'contracts', 'lawyers'];
 
 /** Доступ в кабинет руководителя: сам руководитель (admin) или кому он поделился (роль chief) */
 const hasChiefAccess = (s: { login: string; roles: string[] }): boolean =>
@@ -72,7 +75,7 @@ const hasChiefAccess = (s: { login: string; roles: string[] }): boolean =>
 const TAB_GROUPS: { label: string; ids: TabId[] }[] = [
   { label: 'Работа', ids: ['orders', 'map', 'chat', 'tasks', 'promos', 'finance'] },
   { label: 'Контент', ids: ['catalog', 'mirror', 'masters', 'feedback', 'hints', 'lessons'] },
-  { label: 'Управление', ids: ['regions', 'team', 'audit', 'links', 'contracts'] },
+  { label: 'Управление', ids: ['regions', 'team', 'audit', 'links', 'contracts', 'lawyers'] },
 ];
 
 /** Короткое описание каждого раздела — показывается под навигацией */
@@ -95,6 +98,7 @@ const TAB_DESC: Record<TabId, string> = {
   team: 'Кабинеты сотрудников: доступы, роли, пароли, чаты',
   links: 'Ссылки на проект без заглушки — вход по коду 0021',
   contracts: 'Договоры Оператора и реестр подписей (доказательная база)',
+  lawyers: 'Три договора Оператора: чтение и копирование каждого по отдельности',
 };
 
 /** Название вкладки: для сотрудника первый раздел — «Мой кабинет» */
@@ -223,6 +227,14 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [needSetup, setNeedSetup] = useState(false);
+  const [smsRequired, setSmsRequired] = useState(false);
+  const [forgotMode, setForgotMode] = useState(false);
+  const [smsSent, setSmsSent] = useState(false);
+  const [smsAtt, setSmsAtt] = useState('');
+  const [smsMasked, setSmsMasked] = useState('');
+  const [smsCode, setSmsCode] = useState('');
+  const [smsBusy, setSmsBusy] = useState(false);
+  const [smsMsg, setSmsMsg] = useState('');
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [tab, setTab] = useState<TabId>('orders');
@@ -275,6 +287,38 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
       .finally(() => setChecking(false));
   }, []);
 
+  const useSmsFlow = forgotMode || (needSetup && smsRequired);
+
+  const sendSmsCode = async () => {
+    if (!login.trim() || smsBusy) return;
+    setSmsBusy(true);
+    setSmsMsg('');
+    try {
+      const r = await fetch('/api/admin/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sms_request', login }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setSmsMsg(d.error || 'Не удалось отправить код');
+        return;
+      }
+      setSmsSent(true);
+      setSmsAtt(d.att || '');
+      setSmsMasked(d.phone_masked || '');
+      setSmsMsg(
+        d.sent === 'dev'
+          ? 'Dev-режим: код записан в консоль сервера'
+          : `Код отправлен на ${d.phone_masked}`
+      );
+    } catch {
+      setSmsMsg('Нет связи с сервером');
+    } finally {
+      setSmsBusy(false);
+    }
+  };
+
   const submitAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!login.trim() || authBusy) return;
@@ -285,15 +329,26 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
-          needSetup
-            ? { login, new_password: newPassword, ...(setupAvatar ? { avatar: setupAvatar } : {}) }
-            : { login, password }
+          useSmsFlow
+            ? {
+                action: 'sms_verify',
+                login,
+                code: smsCode,
+                new_password: newPassword,
+                att: smsAtt,
+                ...(setupAvatar ? { avatar: setupAvatar } : {}),
+              }
+            : needSetup
+              ? { login, new_password: newPassword, ...(setupAvatar ? { avatar: setupAvatar } : {}) }
+              : { login, password }
         ),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (data?.need_setup) setNeedSetup(true);
-        else setAuthError(data?.error || 'Ошибка входа');
+        if (data?.need_setup) {
+          setNeedSetup(true);
+          setSmsRequired(!!data.sms_required);
+        } else setAuthError(data?.error || 'Ошибка входа');
         return;
       }
       const s = await fetch('/api/admin/session');
@@ -308,6 +363,12 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
       setPassword('');
       setNewPassword('');
       setNeedSetup(false);
+      setSmsRequired(false);
+      setForgotMode(false);
+      setSmsSent(false);
+      setSmsAtt('');
+      setSmsCode('');
+      setSmsMsg('');
       setSetupAvatar(null);
     } catch {
       setAuthError('Нет связи с сервером');
@@ -322,6 +383,12 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
     setLogin('');
     setPassword('');
     setNeedSetup(false);
+    setSmsRequired(false);
+    setForgotMode(false);
+    setSmsSent(false);
+    setSmsAtt('');
+    setSmsCode('');
+    setSmsMsg('');
     setShowProfile(false);
   };
 
@@ -334,8 +401,7 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
   }
 
   if (!session) {
-    // Кабинет руководителя закрыт для гостей — только сообщение руководителю/поддержка
-    if (chief) return <ChiefLockedScreen />;
+    // Гость на /chief — только форма входа: кабинет руководителя без руководителя недоступен
     return (
       <div className="min-h-[100dvh] flex items-center justify-center px-4 bg-[#F2F2F7]">
         <form
@@ -358,11 +424,15 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
           </div>
           <h1 className="text-lg font-bold text-zinc-900 mb-1">{chief ? 'Кабинет руководителя' : 'BroVerse Админ'}</h1>
           <p className="text-[12px] text-zinc-600 mb-4">
-            {needSetup
-              ? 'Пароль ещё не задан — придумайте свой (от 6 символов)'
-              : chief
-                ? 'Вход только для руководителя и сотрудников, с которыми поделились кабинетом.'
-                : 'Вход для сотрудников. Пароль создаётся при первом входе.'}
+            {forgotMode
+              ? 'Введите логин и получите код из SMS для смены пароля.'
+              : needSetup
+                ? smsRequired
+                  ? 'Пароль ещё не задан — подтвердите вход кодом из SMS и придумайте пароль.'
+                  : 'Пароль ещё не задан — придумайте свой (от 6 символов)'
+                : chief
+                  ? 'Вход только для руководителя и сотрудников, с которыми поделились кабинетом.'
+                  : 'Вход для сотрудников. Пароль создаётся при первом входе.'}
           </p>
           <input
             type="text"
@@ -373,14 +443,61 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
             className={INPUT}
             autoFocus={!cabinetLink}
           />
-          <input
-            type="password"
-            value={needSetup ? newPassword : password}
-            onChange={(e) => (needSetup ? setNewPassword(e.target.value) : setPassword(e.target.value))}
-            placeholder={needSetup ? 'Новый пароль' : 'Пароль'}
-            className={`${INPUT} mt-2`}
-            autoFocus={!!cabinetLink}
-          />
+          {(useSmsFlow || needSetup) && (
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Новый пароль (от 6 символов)"
+              className={`${INPUT} mt-2`}
+              autoFocus={!!cabinetLink}
+            />
+          )}
+          {!useSmsFlow && !needSetup && (
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Пароль"
+              className={`${INPUT} mt-2`}
+              autoFocus={!!cabinetLink}
+            />
+          )}
+          {useSmsFlow && (
+            <div className="mt-2">
+              {!smsSent ? (
+                <button
+                  type="button"
+                  onClick={sendSmsCode}
+                  disabled={smsBusy || !login.trim()}
+                  className="w-full py-2.5 rounded-xl bg-zinc-100 border border-zinc-200 text-zinc-800 text-[12px] font-bold active:scale-[0.98] transition-transform disabled:opacity-40"
+                >
+                  {smsBusy ? '…' : 'Получить код из SMS'}
+                </button>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={smsCode}
+                    onChange={(e) => setSmsCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Код из SMS (6 цифр)"
+                    className={INPUT}
+                  />
+                  <button
+                    type="button"
+                    onClick={sendSmsCode}
+                    disabled={smsBusy}
+                    className="mt-1.5 text-[11px] font-semibold text-zinc-500 underline disabled:opacity-40"
+                  >
+                    Отправить код ещё раз
+                  </button>
+                </>
+              )}
+              {smsMsg && <p className="text-[11px] text-zinc-600 font-semibold mt-1.5">{smsMsg}</p>}
+            </div>
+          )}
           {needSetup && (
             <label className="mt-2 flex items-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 text-[12px] font-semibold text-zinc-600 cursor-pointer active:scale-[0.99] transition-transform">
               {setupAvatar ? '✓ Фото добавлено — заменить' : '＋ Добавить фото профиля (необязательно)'}
@@ -402,11 +519,28 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
           {authError && <p className="text-[11px] text-zinc-800 font-semibold mt-2">{authError}</p>}
           <button
             type="submit"
-            disabled={authBusy}
+            disabled={authBusy || (useSmsFlow && (!smsSent || smsCode.length !== 6 || newPassword.length < 6))}
             className="w-full mt-4 py-3 rounded-2xl bg-zinc-900 text-white text-sm font-bold active:scale-[0.98] transition-transform disabled:opacity-50"
           >
-            {authBusy ? '…' : needSetup ? 'Создать пароль и войти' : 'Войти'}
+            {authBusy ? '…' : needSetup ? 'Создать пароль и войти' : forgotMode ? 'Сменить пароль и войти' : 'Войти'}
           </button>
+          {!needSetup && (
+            <button
+              type="button"
+              onClick={() => {
+                setForgotMode((v) => !v);
+                setSmsSent(false);
+                setSmsCode('');
+                setSmsMsg('');
+                setAuthError('');
+                setPassword('');
+                setNewPassword('');
+              }}
+              className="w-full mt-2 text-[11px] font-semibold text-zinc-500 underline"
+            >
+              {forgotMode ? 'Вернуться ко входу по паролю' : 'Забыли пароль?'}
+            </button>
+          )}
         </form>
       </div>
     );
@@ -570,7 +704,7 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
               setTab('chat');
             }}
           />
-        ) : tab === 'overview' ? (chief ? <OverviewTab session={session} onOpenTab={setTab} /> : <MyCabinetTab session={session} onOpenTab={setTab} onAskLocked={setLockedTab} onEditProfile={() => setShowProfile(true)} onOpenSupport={() => setSupportOpen(true)} chief={chief} />) : tab === 'orders' ? <OrdersTab /> : tab === 'map' ? <OrdersMap chief={chief} /> : tab === 'chat' ? <ChatTab session={session} /> : tab === 'tasks' ? <TasksTab /> : tab === 'promos' ? <PromosTab /> : tab === 'finance' ? <FinanceTab /> : tab === 'masters' ? <MastersTab /> : tab === 'feedback' ? <FeedbackTab /> : tab === 'catalog' ? <CatalogTab /> : tab === 'mirror' ? <MirrorTab /> : tab === 'hints' ? <HintsTab /> : tab === 'lessons' ? <LessonsTab /> : tab === 'regions' ? <RegionsTab /> : tab === 'team' ? <TeamTab session={session} /> : tab === 'links' ? <LinksTab /> : tab === 'contracts' ? <ContractsTab /> : <AuditTab />}
+        ) : tab === 'overview' ? (chief ? <OverviewTab session={session} onOpenTab={setTab} /> : <MyCabinetTab session={session} onOpenTab={setTab} onAskLocked={setLockedTab} onEditProfile={() => setShowProfile(true)} onOpenSupport={() => setSupportOpen(true)} chief={chief} />        ) : tab === 'orders' ? <OrdersTab session={session} /> : tab === 'map' ? <OrdersMap chief={chief} /> : tab === 'chat' ? <ChatTab session={session} /> : tab === 'tasks' ? <TasksTab /> : tab === 'promos' ? <PromosTab /> : tab === 'finance' ? <FinanceTab /> : tab === 'masters' ? <MastersTab /> : tab === 'feedback' ? <FeedbackTab /> : tab === 'catalog' ? <CatalogTab /> : tab === 'mirror' ? <MirrorTab /> : tab === 'hints' ? <HintsTab /> : tab === 'lessons' ? <LessonsTab /> : tab === 'regions' ? <RegionsTab /> : tab === 'team' ? <TeamTab session={session} /> : tab === 'links' ? <LinksTab /> : tab === 'contracts' ? <ContractsTab /> : tab === 'lawyers' ? <LawyersTab /> : <AuditTab />}
       </main>
 
       <SupportChat open={supportOpen} onClose={() => setSupportOpen(false)} session={session} />
@@ -585,7 +719,28 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
 
 /* ────────────────────────── ЗАЯВКИ (модерация) ────────────────────────── */
 
-function OrdersTab() {
+/** Нижний tab-bar: статусы с счётчиками, набор зависит от ролей сотрудника */
+function statusFiltersFor(session: Session): { id: 'all' | RequestStatus; label: string }[] {
+  const roles = session.roles || [];
+  const full = session.login === 'admin' || roles.includes('chief');
+  const finance = full || roles.includes('finance');
+  const overview = full || roles.includes('overview');
+  const filters: { id: 'all' | RequestStatus; label: string }[] = [
+    { id: 'all', label: 'Все' },
+    { id: 'new', label: 'Новые' },
+    { id: 'review', label: 'Рассмотрение' },
+  ];
+  if (overview) filters.push({ id: 'accepted', label: 'В работе' });
+  filters.push({ id: 'approved', label: 'Одобренные' });
+  if (finance) {
+    filters.push({ id: 'awaiting_payment', label: 'К оплате' });
+    filters.push({ id: 'completed', label: 'Выполненные' });
+  }
+  filters.push({ id: 'rejected', label: 'Отклонённые' });
+  return filters;
+}
+
+function OrdersTab({ session }: { session: Session }) {
   const [orders, setOrders] = useState<ServiceRequest[] | null>(null);
   const [filter, setFilter] = useState<'all' | RequestStatus>('all');
   const [domainFilter, setDomainFilter] = useState<string>('all');
@@ -595,6 +750,26 @@ function OrdersTab() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [view, setView] = useState<'map' | 'list'>('map');
+  // Чат по заявке: руководитель видит переписку клиент↔мастер (order_chats.json)
+  const [chatFor, setChatFor] = useState<string | null>(null);
+  const [chatMsgs, setChatMsgs] = useState<{ id: string; from: string; text: string; at: string }[] | null>(null);
+  const [chatBusy, setChatBusy] = useState(false);
+
+  const toggleChat = async (id: string) => {
+    if (chatFor === id) { setChatFor(null); setChatMsgs(null); return; }
+    setChatFor(id);
+    setChatMsgs(null);
+    setChatBusy(true);
+    try {
+      const res = await fetch(`/api/order-chat?order_id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      setChatMsgs(Array.isArray(data?.messages) ? data.messages : []);
+    } catch {
+      setChatMsgs([]);
+    }
+    setChatBusy(false);
+  };
 
   const load = useCallback(async () => {
     setOrders(await listServiceRequests());
@@ -696,6 +871,12 @@ function OrdersTab() {
     return list;
   }, [orders, filter, domainFilter, period, query]);
 
+  /** Карта заявок: только модерация (new/review/rejected) — approved уходит на карту мастеров */
+  const mapVisible = useMemo(
+    () => visible.filter((o) => o.status === 'new' || o.status === 'review' || o.status === 'rejected'),
+    [visible],
+  );
+
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: orders?.length || 0 };
     (orders || []).forEach((o) => { c[o.status] = (c[o.status] || 0) + 1; });
@@ -712,26 +893,20 @@ function OrdersTab() {
     return <div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-zinc-400" /></div>;
   }
 
-  const filters: { id: 'all' | RequestStatus; label: string }[] = [
-    { id: 'all', label: 'Все' },
-    { id: 'new', label: 'Новые' },
-    { id: 'review', label: 'На рассмотрении' },
-    { id: 'approved', label: 'Одобрены' },
-    { id: 'awaiting_payment', label: 'К оплате' },
-    { id: 'rejected', label: 'Отклонены' },
-  ];
+  const filters = statusFiltersFor(session);
 
   return (
-    <div className="font-sans">
-      <div className="flex gap-1.5 overflow-x-auto pb-3 -mx-1 px-1">
-        {filters.map((f) => (
+    <div className="font-sans pb-24">
+      {/* Переключатель Карта / Список */}
+      <div className="flex gap-1.5 mb-3 p-1 bg-zinc-100 rounded-2xl">
+        {([['map', 'Карта', MapPin], ['list', 'Список', ListTodo]] as const).map(([id, label, Icon]) => (
           <button
-            key={f.id}
+            key={id}
             type="button"
-            onClick={() => setFilter(f.id)}
-            className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors ${filter === f.id ? 'bg-zinc-900 text-white' : 'bg-white text-zinc-500 shadow-sm'}`}
+            onClick={() => setView(id)}
+            className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-[12px] font-bold transition-colors ${view === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}
           >
-            {f.label} {counts[f.id] ? `· ${counts[f.id]}` : ''}
+            <Icon size={14} /> {label}
           </button>
         ))}
       </div>
@@ -758,7 +933,7 @@ function OrdersTab() {
         </div>
       )}
 
-      {/* Поиск + период + массовый выбор */}
+      {/* Поиск + период + массовый выбор (список) */}
       <div className="flex gap-1.5 mb-2">
         <div className="relative flex-1 min-w-0">
           <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
@@ -769,159 +944,234 @@ function OrdersTab() {
             className={`${INPUT} pl-8`}
           />
         </div>
-        <button
-          type="button"
-          onClick={() => { setSelectMode((v) => !v); setSelected(new Set()); }}
-          className={`shrink-0 px-3 rounded-xl text-[11px] font-bold transition-colors ${selectMode ? 'bg-zinc-900 text-white' : 'bg-white text-zinc-500 shadow-sm'}`}
-        >
-          {selectMode ? 'Отмена' : 'Выбрать'}
-        </button>
-      </div>
-      <div className="flex gap-1.5 overflow-x-auto pb-3 -mx-1 px-1">
-        {([['all', 'Весь период'], ['today', 'Сегодня'], ['7', '7 дней'], ['30', '30 дней']] as const).map(([id, label]) => (
+        {view === 'list' && (
           <button
-            key={id}
             type="button"
-            onClick={() => setPeriod(id)}
-            className={`shrink-0 px-3 py-1.5 rounded-full text-[10px] font-bold transition-colors ${period === id ? 'bg-zinc-900 text-white' : 'bg-white text-zinc-400 shadow-sm'}`}
+            onClick={() => { setSelectMode((v) => !v); setSelected(new Set()); }}
+            className={`shrink-0 px-3 rounded-xl text-[11px] font-bold transition-colors ${selectMode ? 'bg-zinc-900 text-white' : 'bg-white text-zinc-500 shadow-sm'}`}
           >
-            {label}
+            {selectMode ? 'Отмена' : 'Выбрать'}
           </button>
-        ))}
+        )}
       </div>
-
-      {visible.length === 0 && (
-        <div className="bg-white rounded-[20px] p-8 text-center shadow-sm">
-          <Package size={28} className="text-zinc-300 mx-auto mb-2" />
-          <p className="text-[13px] text-zinc-400">Заявок пока нет</p>
+      {view === 'list' && (
+        <div className="flex gap-1.5 overflow-x-auto pb-3 -mx-1 px-1">
+          {([['all', 'Весь период'], ['today', 'Сегодня'], ['7', '7 дней'], ['30', '30 дней']] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setPeriod(id)}
+              className={`shrink-0 px-3 py-1.5 rounded-full text-[10px] font-bold transition-colors ${period === id ? 'bg-zinc-900 text-white' : 'bg-white text-zinc-400 shadow-sm'}`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       )}
 
-      <div className="space-y-3">
-        {visible.map((o) => {
-          const meta = o.metadata || {};
-          const priceNum = orderPayPrice(o);
-          const price = priceNum !== null ? String(priceNum) : '';
-          return (
-            <div
-              key={o.id}
-              onClick={selectMode ? () => toggleSelected(o.id) : undefined}
-              className={`bg-white rounded-[20px] p-4 shadow-sm transition-shadow ${selectMode ? 'cursor-pointer' : ''} ${selected.has(o.id) ? 'ring-2 ring-zinc-900' : ''}`}
-            >
-              {selectMode && (
-                <div className="flex items-center gap-2 mb-2 pb-2 border-b border-zinc-100">
-                  {selected.has(o.id) ? <CheckSquare size={16} className="text-zinc-900" /> : <Square size={16} className="text-zinc-300" />}
-                  <span className="text-[11px] font-bold text-zinc-500">{selected.has(o.id) ? 'Выбрано' : 'Отметить заявку'}</span>
-                </div>
-              )}
-              <div className="flex items-start justify-between gap-2 mb-2">
-                <div className="min-w-0">
-                  <p className="text-[13px] font-bold text-zinc-900 leading-tight">{o.service_name}</p>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">
-                    {new Date(o.created_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}
-                    {meta.domain ? ` · ${DOMAIN_BADGE[meta.domain] || meta.domain}` : ''}
-                  </p>
-                  {meta.unlock_direction && (
-                    <span className="mt-1 inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-2 py-0.5 text-[10px] font-bold text-white">
-                      <Lock size={10} />
-                      {meta.unlock_type === 'brocare' ? 'BroCare-сертификация' : 'Открытие направления'}
-                      · {UNLOCK_DIR_LABEL[meta.unlock_direction] || meta.unlock_direction}
-                    </span>
-                  )}
-                  {meta.rating_penalty && (
-                    <span
-                      className="mt-1 ml-1 inline-flex items-center gap-1 rounded-lg bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-600"
-                      title="Мастер отменил взятый заказ — штраф фиксируется в статистике руководителя"
-                    >
-                      <TriangleAlert size={10} />
-                      Штраф рейтинга{meta.cancel_reason ? ` · ${meta.cancel_reason}` : ''}
-                    </span>
-                  )}
-                </div>
-                <span className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold ${ADMIN_STATUS_COLOR[o.status] || 'bg-zinc-100 text-zinc-500'}`}>
-                  {STATUS_LABEL[o.status] || o.status}
-                </span>
-              </div>
+      {view === 'map' ? (
+        <RequestsMap
+          orders={mapVisible}
+          busyId={busyId}
+          onAct={act}
+          onReload={load}
+          hiddenCount={Math.max(0, visible.length - mapVisible.length)}
+        />
+      ) : (
+        <>
+          {visible.length === 0 && (
+            <div className="bg-white rounded-[20px] p-8 text-center shadow-sm">
+              <Package size={28} className="text-zinc-300 mx-auto mb-2" />
+              <p className="text-[13px] text-zinc-400">Заявок пока нет</p>
+            </div>
+          )}
 
-              <div className="space-y-1 mb-3">
-                <Row label="📞 Телефон" value={o.client_phone || '—'} />
-                {meta.master_id && (
-                  <Row label="🎯 Направлено мастеру" value={`${meta.master_name || '—'}${meta.master_phone ? ` · ${meta.master_phone}` : ''}`} />
-                )}
-                {o.client_name && <Row label="👤 Имя" value={o.client_name} />}
-                {meta.city && <Row label="🏙 Город" value={String(meta.city)} />}
-                {o.address && <Row label="📍 Адрес" value={o.address} />}
-                {price && (
-                  <Row
-                    label={o.status === 'awaiting_payment' ? '💳 К оплате' : '💰 Цена'}
-                    value={`${price} ₽${meta.price_adjusted && o.status === 'awaiting_payment' ? ' (скорректирована мастером)' : ''}`}
-                  />
-                )}
-                {o.status === 'awaiting_payment' && meta.master_requisites && (
-                  <Row
-                    label="🏦 Реквизиты мастера"
-                    value={[meta.master_requisites.card && `карта ${meta.master_requisites.card}`, meta.master_requisites.sbp && `СБП ${meta.master_requisites.sbp}`].filter(Boolean).join(' · ') || '—'}
-                  />
-                )}
-                {meta.master_rating !== undefined && meta.master_rating !== null && (
-                  <Row label="⭐ Рейтинг мастера" value={`${meta.master_rating} / 5`} />
-                )}
-                {meta.unlock_equipment && <Row label="🧰 Оборудование" value={meta.unlock_equipment} />}
-                {meta.unlock_score !== undefined && <Row label="📝 Тест BroCare" value={`${meta.unlock_score} / 5`} />}
-                {meta.description && <Row label="📝 Описание" value={meta.description} />}
-                {meta.comment && <Row label="💬 Комментарий" value={meta.comment} />}
-                {meta.decline_reason && <Row label="🚫 Причина отклонения" value={meta.decline_reason} />}
-                {(() => {
-                  const photos = Array.isArray(meta.photos) && meta.photos.length > 0
-                    ? meta.photos
-                    : Array.isArray(meta.client_photos) && meta.client_photos.length > 0
-                      ? meta.client_photos
-                      : meta.photo ? [meta.photo] : [];
-                  if (photos.length === 0) return null;
-                  return (
-                    <div className="pt-1 grid grid-cols-2 gap-1.5">
-                      {photos.slice(0, 6).map((src, i) => (
-                        <a key={`${i}-${src.slice(0, 16)}`} href={src} target="_blank" rel="noreferrer">
-                          <img src={src} alt={`Фото заявки ${i + 1}`} className="w-full max-h-48 object-cover rounded-xl" />
-                        </a>
+          <div className="space-y-3">
+            {visible.map((o) => {
+              const meta = o.metadata || {};
+              const priceNum = orderPayPrice(o);
+              const price = priceNum !== null ? String(priceNum) : '';
+              return (
+                <div
+                  key={o.id}
+                  onClick={selectMode ? () => toggleSelected(o.id) : undefined}
+                  className={`bg-white rounded-[20px] p-4 shadow-sm transition-shadow ${selectMode ? 'cursor-pointer' : ''} ${selected.has(o.id) ? 'ring-2 ring-zinc-900' : ''}`}
+                >
+                  {selectMode && (
+                    <div className="flex items-center gap-2 mb-2 pb-2 border-b border-zinc-100">
+                      {selected.has(o.id) ? <CheckSquare size={16} className="text-zinc-900" /> : <Square size={16} className="text-zinc-300" />}
+                      <span className="text-[11px] font-bold text-zinc-500">{selected.has(o.id) ? 'Выбрано' : 'Отметить заявку'}</span>
+                    </div>
+                  )}
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-bold text-zinc-900 leading-tight">{o.service_name}</p>
+                      <p className="text-[11px] text-zinc-400 mt-0.5">
+                        {new Date(o.created_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}
+                        {meta.domain ? ` · ${DOMAIN_BADGE[meta.domain] || meta.domain}` : ''}
+                      </p>
+                      {meta.unlock_direction && (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-2 py-0.5 text-[10px] font-bold text-white">
+                          <Lock size={10} />
+                          {meta.unlock_type === 'brocare' ? 'BroCare-сертификация' : 'Открытие направления'}
+                          · {UNLOCK_DIR_LABEL[meta.unlock_direction] || meta.unlock_direction}
+                        </span>
+                      )}
+                      {meta.rating_penalty && (
+                        <span
+                          className="mt-1 ml-1 inline-flex items-center gap-1 rounded-lg bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-600"
+                          title="Мастер отменил взятый заказ — штраф фиксируется в статистике руководителя"
+                        >
+                          <TriangleAlert size={10} />
+                          Штраф рейтинга{meta.cancel_reason ? ` · ${meta.cancel_reason}` : ''}
+                        </span>
+                      )}
+                    </div>
+                    <span className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold ${ADMIN_STATUS_COLOR[o.status] || 'bg-zinc-100 text-zinc-500'}`}>
+                      {STATUS_LABEL[o.status] || o.status}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1 mb-3">
+                    <Row label="📞 Телефон" value={o.client_phone || '—'} />
+                    {meta.master_id && (
+                      <Row label="🎯 Направлено мастеру" value={`${meta.master_name || '—'}${meta.master_phone ? ` · ${meta.master_phone}` : ''}`} />
+                    )}
+                    {o.client_name && <Row label="👤 Имя" value={o.client_name} />}
+                    {meta.city && <Row label="🏙 Город" value={String(meta.city)} />}
+                    {o.address && <Row label="📍 Адрес" value={o.address} />}
+                    {price && (
+                      <Row
+                        label={o.status === 'awaiting_payment' ? '💳 К оплате' : '💰 Цена'}
+                        value={`${price} ₽${meta.price_adjusted && o.status === 'awaiting_payment' ? ' (скорректирована мастером)' : ''}`}
+                      />
+                    )}
+                    {typeof meta.master_price === 'number' && meta.master_price > 0 && (
+                      <Row
+                        label="🎯 Цена мастера"
+                        value={`${meta.master_price.toLocaleString('ru-RU')} ₽${meta.price_agreed ? ' · клиент согласен' : ' · ждём согласия клиента'}`}
+                      />
+                    )}
+                    {o.status === 'awaiting_payment' && meta.master_requisites && (
+                      <Row
+                        label="🏦 Реквизиты мастера"
+                        value={[meta.master_requisites.card && `карта ${meta.master_requisites.card}`, meta.master_requisites.sbp && `СБП ${meta.master_requisites.sbp}`].filter(Boolean).join(' · ') || '—'}
+                      />
+                    )}
+                    {meta.master_rating !== undefined && meta.master_rating !== null && (
+                      <Row label="⭐ Рейтинг мастера" value={`${meta.master_rating} / 5`} />
+                    )}
+                    {meta.unlock_equipment && <Row label="🧰 Оборудование" value={meta.unlock_equipment} />}
+                    {meta.unlock_score !== undefined && <Row label="📝 Тест BroCare" value={`${meta.unlock_score} / 5`} />}
+                    {meta.description && <Row label="📝 Описание" value={meta.description} />}
+                    {meta.comment && <Row label="💬 Комментарий" value={meta.comment} />}
+                    {meta.decline_reason && <Row label="🚫 Причина отклонения" value={meta.decline_reason} />}
+                    {(() => {
+                      const photos = Array.isArray(meta.photos) && meta.photos.length > 0
+                        ? meta.photos
+                        : Array.isArray(meta.client_photos) && meta.client_photos.length > 0
+                          ? meta.client_photos
+                          : meta.photo ? [meta.photo] : [];
+                      if (photos.length === 0) return null;
+                      return (
+                        <div className="pt-1 grid grid-cols-2 gap-1.5">
+                          {photos.slice(0, 6).map((src, i) => (
+                            <a key={`${i}-${src.slice(0, 16)}`} href={src} target="_blank" rel="noreferrer">
+                              <img src={src} alt={`Фото заявки ${i + 1}`} className="w-full max-h-48 object-cover rounded-xl" />
+                            </a>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {!selectMode && (
+                  <>
+                  <div className="flex gap-2">
+                    {o.status !== 'approved' && (
+                      <button
+                        type="button"
+                        disabled={busyId === o.id}
+                        onClick={() => act(o, 'approved')}
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 text-white text-[12px] font-bold active:scale-[0.98] transition-transform disabled:opacity-40"
+                      >
+                        {busyId === o.id ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} Одобрить
+                      </button>
+                    )}
+                    {o.status !== 'rejected' && (
+                      <button
+                        type="button"
+                        disabled={busyId === o.id}
+                        onClick={() => act(o, 'rejected')}
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-white text-zinc-500 border border-zinc-200 text-[12px] font-bold active:scale-[0.98] transition-transform disabled:opacity-40"
+                      >
+                        <XCircle size={13} /> Отклонить
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void toggleChat(o.id)}
+                      className={`shrink-0 flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-[12px] font-bold active:scale-[0.98] transition-transform ${chatFor === o.id ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-500 border-zinc-200'}`}
+                    >
+                      <MessageSquare size={13} /> Чат
+                    </button>
+                  </div>
+
+                  {/* Переписка по заявке — руководитель видит историю диалога */}
+                  {chatFor === o.id && (
+                    <div className="mt-2 rounded-xl border border-zinc-100 bg-zinc-50 p-2.5 space-y-1.5">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Чат по заявке{chatMsgs && !chatBusy ? ` · ${chatMsgs.length}` : ''}</p>
+                      {chatBusy && (
+                        <div className="flex items-center justify-center gap-2 py-3 text-[11px] text-zinc-400">
+                          <Loader2 size={13} className="animate-spin" /> Загрузка…
+                        </div>
+                      )}
+                      {!chatBusy && chatMsgs && chatMsgs.length === 0 && (
+                        <p className="text-[11px] text-zinc-400 py-1">Сообщений пока нет</p>
+                      )}
+                      {!chatBusy && chatMsgs?.map((m) => (
+                        <div key={m.id} className={`flex ${m.from === 'master' ? 'justify-end' : 'justify-start'}`}>
+                          <div className={`max-w-[85%] px-2.5 py-1.5 rounded-xl text-[11px] leading-snug ${m.from === 'master' ? 'bg-zinc-900 text-white' : 'bg-white border border-zinc-200 text-zinc-700'}`}>
+                            <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                            <p className={`text-[8px] mt-0.5 text-right ${m.from === 'master' ? 'text-white/60' : 'text-zinc-400'}`}>
+                              {m.from === 'master' ? 'Мастер' : 'Клиент'} · {new Date(m.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                            </p>
+                          </div>
+                        </div>
                       ))}
                     </div>
-                  );
-                })()}
-              </div>
+                  )}
+                  </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
 
-              {!selectMode && (
-              <div className="flex gap-2">
-                {o.status !== 'approved' && (
-                  <button
-                    type="button"
-                    disabled={busyId === o.id}
-                    onClick={() => act(o, 'approved')}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 text-white text-[12px] font-bold active:scale-[0.98] transition-transform disabled:opacity-40"
-                  >
-                    {busyId === o.id ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} Одобрить
-                  </button>
-                )}
-                {o.status !== 'rejected' && (
-                  <button
-                    type="button"
-                    disabled={busyId === o.id}
-                    onClick={() => act(o, 'rejected')}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-white text-zinc-500 border border-zinc-200 text-[12px] font-bold active:scale-[0.98] transition-transform disabled:opacity-40"
-                  >
-                    <XCircle size={13} /> Отклонить
-                  </button>
-                )}
-              </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {/* Нижний tab-bar: статусы (по ролям) */}
+      {!selectMode && (
+        <div className="fixed bottom-0 inset-x-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur-xl px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+          <div className="max-w-2xl mx-auto flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {filters.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFilter(f.id)}
+                className={`shrink-0 px-3 py-2 rounded-full text-[11px] font-bold transition-colors ${filter === f.id ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-500'}`}
+              >
+                {f.label}
+                {counts[f.id] ? <span className={`ml-1 ${filter === f.id ? 'opacity-70' : 'text-zinc-400'}`}>· {counts[f.id]}</span> : null}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
-      {/* Панель массовых действий */}
+      {/* Панель массовых действий (список) */}
       {selectMode && (
-        <div className="fixed bottom-0 inset-x-0 z-20 px-4 pb-4 pt-3 bg-white/95 backdrop-blur-xl border-t border-zinc-200 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+        <div className="fixed bottom-0 inset-x-0 z-30 px-4 pb-4 pt-3 bg-white/95 backdrop-blur-xl border-t border-zinc-200 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
           <div className="max-w-2xl mx-auto flex items-center gap-2">
             <span className="text-[11px] font-bold text-zinc-500 shrink-0">Выбрано: {selected.size}</span>
             <div className="flex-1" />
@@ -1455,6 +1705,9 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   user_delete: 'Удалил кабинет сотрудника',
   password_set_by_admin: 'Задал пароль сотруднику',
   password_reset_by_admin: 'Сбросил пароль сотруднику',
+  password_reset_by_sms: 'Сменил пароль по SMS-коду',
+  sms_code_sent: 'Отправил код SMS',
+  phone_set: 'Изменил телефон сотрудника',
   avatar_set: 'Обновил фото профиля',
   browash_edit: 'Обновил галерею «Мои фото» (BroWash)',
   promo_create: 'Создал акцию',
@@ -1560,7 +1813,7 @@ const TAB_ICONS: Record<TabId, React.ComponentType<{ size?: number; className?: 
   finance: History, masters: Star, feedback: Star, catalog: ImageIcon,
   mirror: LayoutGrid, hints: Lightbulb, lessons: GraduationCap, regions: MapPin,
   audit: History, team: Users, links: Globe,
-  contracts: ShieldCheck,
+  contracts: ShieldCheck, lawyers: Scale,
 };
 
 function MyCabinetTab({ session, onOpenTab, onAskLocked, onEditProfile, onOpenSupport, chief = false }: {
@@ -1723,6 +1976,7 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
   const [busyId, setBusyId] = useState<string | null>(null);
   const [createLogin, setCreateLogin] = useState('');
   const [loginTouched, setLoginTouched] = useState(false);
+  const [createPhone, setCreatePhone] = useState('');
   const [createRoles, setCreateRoles] = useState<string[]>(['requests']);
   const [createErr, setCreateErr] = useState('');
   const [createAvatar, setCreateAvatar] = useState<string | null>(null);
@@ -1994,6 +2248,7 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
           roles: createRoles,
           ...(avatarUrl ? { avatar_url: avatarUrl } : {}),
           ...(createTitle.trim() ? { title: createTitle.trim() } : {}),
+          ...(createPhone.trim() ? { phone: createPhone.trim() } : {}),
         }),
       });
       if (!r.ok) {
@@ -2013,6 +2268,7 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
         setCreateRoles(['requests']);
         setCreateTitle('');
         setCreateAvatar(null);
+        setCreatePhone('');
         await load();
       }
     } finally {
@@ -2847,6 +3103,13 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
                   placeholder="Логин (получится из имени)"
                   className={INPUT}
                   autoCapitalize="none"
+                />
+                <input
+                  value={createPhone}
+                  onChange={(e) => setCreatePhone(e.target.value)}
+                  placeholder="Телефон для SMS-входа (необязательно)"
+                  className={INPUT}
+                  inputMode="tel"
                 />
                 <label className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 text-[12px] font-semibold text-zinc-600 cursor-pointer active:scale-[0.99] transition-transform">
                   {createAvatar ? '✓ Фото сотрудника — заменить' : '＋ Фото сотрудника (необязательно)'}
@@ -5158,9 +5421,10 @@ const toLogin = (s: string): string =>
 
 function TeamTab({ session }: { session: Session }) {
   const canManage = session.login === 'admin' || session.roles.includes('team');
-  const [admins, setAdmins] = useState<{ login: string; display_name: string; roles: string[]; password_set_at: string | null; last_login_at: string | null; avatar_url?: string | null; title?: string | null }[] | null>(null);
+  const [admins, setAdmins] = useState<{ login: string; display_name: string; roles: string[]; password_set_at: string | null; last_login_at: string | null; avatar_url?: string | null; title?: string | null; phone?: string | null }[] | null>(null);
   const [newLogin, setNewLogin] = useState('');
   const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
   const [newRoles, setNewRoles] = useState<string[]>(['requests']);
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -5172,6 +5436,10 @@ function TeamTab({ session }: { session: Session }) {
   const [pwValue, setPwValue] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
   const [pwMsg, setPwMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [phoneFor, setPhoneFor] = useState<string | null>(null);
+  const [phoneValue, setPhoneValue] = useState('');
+  const [phoneBusy, setPhoneBusy] = useState(false);
+  const [phoneMsg, setPhoneMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const load = useCallback(async () => {
     const [r, au] = await Promise.all([
@@ -5205,7 +5473,7 @@ function TeamTab({ session }: { session: Session }) {
       const r = await fetch('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ login: newLogin, display_name: newName, roles: newRoles }),
+        body: JSON.stringify({ login: newLogin, display_name: newName, roles: newRoles, ...(newPhone.trim() ? { phone: newPhone.trim() } : {}) }),
       });
       if (!r.ok) {
         const d = await r.json().catch(() => ({}));
@@ -5213,6 +5481,7 @@ function TeamTab({ session }: { session: Session }) {
       } else {
         setNewLogin('');
         setNewName('');
+        setNewPhone('');
         setNewRoles(['requests']);
         await load();
       }
@@ -5276,6 +5545,28 @@ function TeamTab({ session }: { session: Session }) {
     }
   };
 
+  const changePhone = async (login: string) => {
+    setPhoneBusy(true);
+    setPhoneMsg(null);
+    try {
+      const r = await fetch('/api/admin/users', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ login, action: 'set_phone', phone: phoneValue }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        setPhoneMsg({ type: 'ok', text: phoneValue.trim() ? 'Телефон сохранён — на него будут приходить коды входа.' : 'Телефон удалён.' });
+        setPhoneValue('');
+        await load();
+      } else {
+        setPhoneMsg({ type: 'err', text: d.error || 'Не удалось сохранить телефон' });
+      }
+    } finally {
+      setPhoneBusy(false);
+    }
+  };
+
   if (!admins) {
     return <div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-zinc-600" /></div>;
   }
@@ -5299,6 +5590,7 @@ function TeamTab({ session }: { session: Session }) {
             )}
             <span className="text-[13px] font-bold text-zinc-900">{a.display_name || a.login}</span>
             <span className="text-[11px] text-zinc-600">@{a.login}</span>
+            {a.phone && <span className="text-[11px] text-zinc-500">{a.phone}</span>}
             <span className={`ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full ${a.password_set_at ? 'bg-zinc-100 text-zinc-500' : 'bg-zinc-900 text-white'}`}>
               {a.password_set_at ? 'пароль задан' : 'ждёт первый вход'}
             </span>
@@ -5357,6 +5649,13 @@ function TeamTab({ session }: { session: Session }) {
                 </button>
                 <button
                   type="button"
+                  onClick={() => { setPhoneFor(a.login); setPhoneValue(a.phone || ''); setPhoneMsg(null); }}
+                  className="flex-1 py-2 rounded-xl bg-white border border-zinc-200 text-zinc-700 text-[11px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
+                >
+                  <Send size={12} /> Телефон
+                </button>
+                <button
+                  type="button"
                   onClick={() => removeCabinet(a.login)}
                   className="px-4 py-2 rounded-xl bg-white border border-zinc-200 text-zinc-600 text-[11px] font-bold active:scale-95 transition-transform"
                 >
@@ -5373,6 +5672,7 @@ function TeamTab({ session }: { session: Session }) {
           <p className="text-[12px] font-bold text-zinc-900">Новый сотрудник</p>
           <input value={newLogin} onChange={(e) => setNewLogin(e.target.value)} placeholder="Логин" className={INPUT} autoCapitalize="none" />
           <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Имя и фамилия" className={INPUT} />
+          <input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="Телефон для SMS-входа (необязательно)" className={INPUT} inputMode="tel" />
           <div>
             <p className="text-[10px] font-bold text-zinc-600 uppercase tracking-wider mb-1.5">Шаблон доступа</p>
             <div className="flex flex-wrap gap-1.5">
@@ -5496,6 +5796,46 @@ function TeamTab({ session }: { session: Session }) {
             <button
               type="button"
               onClick={() => { setPwFor(null); setPwMsg(null); }}
+              className="w-full mt-2 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-500 text-[12px] font-bold active:scale-[0.98] transition-transform"
+            >
+              Закрыть
+            </button>
+          </div>
+        </div>
+      )}
+
+      {phoneFor && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-4" onClick={() => { setPhoneFor(null); setPhoneMsg(null); }}>
+          <div className="w-full max-w-[400px] bg-white rounded-[24px] p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <p className="text-[14px] font-bold text-zinc-900 mb-1">Телефон: @{phoneFor}</p>
+            <p className="text-[11px] text-zinc-600 mb-3 leading-relaxed">
+              На этот номер придёт SMS-код при первом входе сотрудника
+              и при восстановлении пароля. Пустое поле — убрать телефон.
+            </p>
+            <input
+              type="tel"
+              inputMode="tel"
+              value={phoneValue}
+              onChange={(e) => setPhoneValue(e.target.value)}
+              placeholder="+7 (999) 123-45-67"
+              className={INPUT}
+            />
+            {phoneMsg && (
+              <p className={`text-[11px] font-semibold mt-2 ${phoneMsg.type === 'ok' ? 'text-zinc-900' : 'text-zinc-700'}`}>
+                {phoneMsg.text}
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={phoneBusy}
+              onClick={() => changePhone(phoneFor)}
+              className="w-full mt-3 py-2.5 rounded-xl bg-zinc-900 text-white text-[12px] font-bold active:scale-[0.98] transition-transform disabled:opacity-40"
+            >
+              {phoneBusy ? '…' : 'Сохранить телефон'}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setPhoneFor(null); setPhoneMsg(null); }}
               className="w-full mt-2 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-500 text-[12px] font-bold active:scale-[0.98] transition-transform"
             >
               Закрыть
@@ -5675,115 +6015,6 @@ function ProfilePanel({ session, onClose, onLogout, onAvatar, onName }: { sessio
 
 
 /* ───────────────── ЗАКРЫТЫЙ КАБИНЕТ РУКОВОДИТЕЛЯ (для гостей) ───────────────── */
-
-function ChiefLockedScreen() {
-  const [name, setName] = useState('');
-  const [contact, setContact] = useState('');
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [err, setErr] = useState('');
-
-  const send = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy || !name.trim() || !text.trim()) return;
-    setBusy(true);
-    setErr('');
-    try {
-      const r = await fetch('/api/admin/chief-message', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, contact, text }),
-      });
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({} as { error?: string }));
-        setErr(d.error || 'Не удалось отправить');
-        return;
-      }
-      setSent(true);
-      setName(''); setContact(''); setText('');
-    } catch {
-      setErr('Сеть недоступна — попробуйте позже');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const D =
-    'w-full px-4 py-3 rounded-2xl bg-zinc-50 border border-zinc-200 text-[13px] text-zinc-900 placeholder:text-zinc-500 outline-none focus:border-zinc-400 transition-colors';
-
-  return (
-    <div className="min-h-[100dvh] bg-[#F2F2F7] flex items-center justify-center px-4">
-      <div className="w-full max-w-[380px] bg-white rounded-[28px] p-6 text-center shadow-[0_4px_20px_rgba(0,0,0,0.04)]">
-        <span className="w-12 h-12 rounded-2xl bg-zinc-100 flex items-center justify-center mx-auto">
-          <Lock size={20} className="text-zinc-500" />
-        </span>
-        <p className="text-[17px] font-black text-zinc-900 mt-4">Кабинет руководителя закрыт</p>
-        <p className="text-[12.5px] text-zinc-600 mt-1.5 leading-relaxed">
-          Вход только для руководителя проекта. Если вам нужна помощь — напишите сообщение,
-          оно уйдёт руководителю и поддержке.
-        </p>
-
-        {sent ? (
-          <div className="mt-5 space-y-3">
-            <p className="text-[13px] text-zinc-900 font-semibold">
-              Сообщение отправлено руководителю проекта
-            </p>
-            <button
-              type="button"
-              onClick={() => setSent(false)}
-              className="w-full py-3 rounded-2xl bg-zinc-900 text-white text-[13px] font-bold active:scale-95 transition-transform"
-            >
-              Написать ещё
-            </button>
-          </div>
-        ) : (
-          <form onSubmit={send} className="mt-5 space-y-2.5 text-left">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Ваше имя*"
-              maxLength={80}
-              className={D}
-            />
-            <input
-              value={contact}
-              onChange={(e) => setContact(e.target.value)}
-              placeholder="Телефон или Telegram (необязательно)"
-              maxLength={80}
-              className={D}
-            />
-            <textarea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Сообщение руководителю проекта*"
-              rows={3}
-              maxLength={1000}
-              className={D + ' resize-none'}
-            />
-            {err && <p className="text-[11.5px] font-semibold text-red-500">{err}</p>}
-            <button
-              type="submit"
-              disabled={busy || !name.trim() || !text.trim()}
-              className="w-full py-3 rounded-2xl bg-zinc-900 text-white text-[13px] font-bold active:scale-95 transition-transform disabled:opacity-40"
-            >
-              {busy ? 'Отправка…' : 'Отправить руководителю'}
-            </button>
-          </form>
-        )}
-
-        <div className="mt-4 pt-4 border-t border-zinc-100">
-          <a
-            href="/admin"
-            className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-zinc-500 hover:text-zinc-900 transition-colors"
-          >
-            Поддержка и помощь →
-          </a>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /* ────────────────────────── ССЫЛКИ НА ПРОЕКТ (руководитель) ────────────────────────── */
 

@@ -10,9 +10,9 @@ function client(): SupabaseClient | null {
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
-export type AdminProfile = { title?: string };
+export type AdminProfile = { title?: string; phone?: string };
 
-/** Все профили: login → { title } */
+/** Все профили: login → { title, phone } */
 export async function getProfiles(): Promise<Record<string, AdminProfile>> {
   const db = client();
   if (!db) return {};
@@ -28,15 +28,15 @@ export async function getProfiles(): Promise<Record<string, AdminProfile>> {
   }
 }
 
-/** Установить должность (title = '' — удалить) */
-export async function setTitle(login: string, title: string): Promise<boolean> {
+/** Установить поле профиля; пустое значение — удалить поле */
+async function setField(login: string, key: 'title' | 'phone', value: string): Promise<boolean> {
   const db = client();
   if (!db) return false;
   const profiles = await getProfiles();
-  if (title) {
-    profiles[login] = { ...(profiles[login] || {}), title };
+  if (value) {
+    profiles[login] = { ...(profiles[login] || {}), [key]: value };
   } else if (profiles[login]) {
-    delete profiles[login].title;
+    delete profiles[login][key];
     if (Object.keys(profiles[login]).length === 0) delete profiles[login];
   }
   const { error } = await db.storage.from(BUCKET).upload(FILE, JSON.stringify(profiles, null, 2), {
@@ -44,4 +44,14 @@ export async function setTitle(login: string, title: string): Promise<boolean> {
     upsert: true,
   });
   return !error;
+}
+
+/** Установить должность (title = '' — удалить) */
+export async function setTitle(login: string, title: string): Promise<boolean> {
+  return setField(login, 'title', title);
+}
+
+/** Установить телефон сотрудника для SMS-входа (phone = '' — удалить) */
+export async function setPhone(login: string, phone: string): Promise<boolean> {
+  return setField(login, 'phone', phone);
 }

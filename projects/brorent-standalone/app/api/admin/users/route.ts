@@ -5,7 +5,8 @@ import { guardWrite } from '@/lib/admin/security';
 import { hashPassword } from '@/lib/admin/crypto';
 import { revokeSessions } from '@/lib/admin/revocations';
 import { getAvatars, setAvatar } from '@/lib/admin/avatars';
-import { getProfiles, setTitle } from '@/lib/admin/profiles';
+import { getProfiles, setTitle, setPhone } from '@/lib/admin/profiles';
+import { normalizePhone, formatPhone } from '@/lib/admin/sms';
 import { readThreads, writeThreads, ensureThread, markAccountDeleted } from '@/lib/admin/chat';
 
 export const dynamic = 'force-dynamic';
@@ -18,11 +19,15 @@ export async function GET() {
   const avatars = await getAvatars();
   const profiles = await getProfiles();
   return NextResponse.json({
-    admins: admins.map(({ password_hash: _, ...rest }) => ({
-      ...rest,
-      avatar_url: avatars[rest.login] || null,
-      title: profiles[rest.login]?.title || null,
-    })),
+    admins: admins.map(({ password_hash: _, ...rest }) => {
+      const rawPhone = profiles[rest.login]?.phone || '';
+      return {
+        ...rest,
+        avatar_url: avatars[rest.login] || null,
+        title: profiles[rest.login]?.title || null,
+        phone: rawPhone ? formatPhone(rawPhone) : null,
+      };
+    }),
   });
 }
 
@@ -39,6 +44,11 @@ export async function POST(req: Request) {
   const roles: string[] = Array.isArray(body.roles) ? body.roles.map(String) : [];
   const avatarUrl = typeof body.avatar_url === 'string' ? body.avatar_url.trim().slice(0, 512) : '';
   const title = String(body.title || '').trim().slice(0, 60);
+  const rawPhone = String(body.phone || '').trim();
+  const phone = rawPhone ? normalizePhone(rawPhone) : '';
+  if (rawPhone && !phone) {
+    return NextResponse.json({ error: 'Некорректный телефон' }, { status: 400 });
+  }
 
   if (!login || !displayName) {
     return NextResponse.json({ error: 'Укажите логин и имя' }, { status: 400 });
@@ -51,6 +61,7 @@ export async function POST(req: Request) {
   if (!ok) return NextResponse.json({ error: 'Такой логин уже есть' }, { status: 409 });
   if (avatarUrl) await setAvatar(login, avatarUrl);
   if (title) await setTitle(login, title);
+  if (phone) await setPhone(login, phone);
 
   // Чат с сотрудником — сразу с его именем (история переживает удаление кабинета)
   try {
@@ -181,6 +192,25 @@ export async function PATCH(req: Request) {
       details: { title: title || null },
     });
     return NextResponse.json({ ok: true, title });
+  }
+
+  if (action === 'set_phone') {
+    const rawPhone = String(body.phone || '').trim();
+    const phone = rawPhone ? normalizePhone(rawPhone) : '';
+    if (rawPhone && !phone) {
+      return NextResponse.json({ error: 'Некорректный телефон' }, { status: 400 });
+    }
+    await setPhone(login, phone);
+    await writeAudit({
+      actor_login: res.admin.login,
+      actor_name: res.admin.display_name,
+      action: 'phone_set',
+      entity_type: 'admin',
+      entity_id: login,
+      entity_label: login,
+      details: { phone: phone ? formatPhone(phone) : null },
+    });
+    return NextResponse.json({ ok: true, phone: phone ? formatPhone(phone) : null });
   }
 
   const roles: string[] = Array.isArray(body.roles) ? body.roles.map(String) : [];
