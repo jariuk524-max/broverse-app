@@ -68,6 +68,7 @@ export function ClientProfileForm({ mode, initial, onDone, onClose }: ProfileFor
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [name, setName] = useState(initial?.name || '');
   const [lastName, setLastName] = useState(initial?.last_name || '');
+  const [patronymic, setPatronymic] = useState(initial?.patronymic || '');
   const [photo, setPhoto] = useState<string | null>(initial?.photo || null);
   const [contact, setContact] = useState(initial?.contact || '');
   const [entity, setEntity] = useState<ClientEntityType>(initial?.entity_type || 'individual');
@@ -117,6 +118,7 @@ export function ClientProfileForm({ mode, initial, onDone, onClose }: ProfileFor
         body: JSON.stringify({
           name: name.trim(),
           last_name: lastName.trim(),
+          patronymic: patronymic.trim(),
           photo,
           contact: contact.trim(),
           entity_type: entity,
@@ -207,6 +209,18 @@ export function ClientProfileForm({ mode, initial, onDone, onClose }: ProfileFor
               <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-1.5">Фамилия *</p>
               <input value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="Фамилия" maxLength={60} className={INPUT} />
             </div>
+          </div>
+
+          {/* Отчество — необязательное */}
+          <div>
+            <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-1.5">Отчество</p>
+            <input
+              value={patronymic}
+              onChange={(e) => setPatronymic(e.target.value)}
+              placeholder="Иванович (необязательно)"
+              maxLength={60}
+              className={INPUT}
+            />
           </div>
 
           {/* Телефон — из сессии */}

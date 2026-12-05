@@ -10,7 +10,7 @@ import FeedbackModal from '@/components/FeedbackModal';
 import MasterOrderStatus from '@/components/MasterOrderStatus';
 import { ClientProfileForm } from '@/components/ClientRegistrationSheet';
 import { useClientCabinet } from '@/lib/client-cabinet-context';
-import { formatProfilePhone, type ClientOrder } from '@/lib/client-profiles';
+import { formatProfilePhone, formatProfileFullName, type ClientOrder } from '@/lib/client-profiles';
 import { feedbackAccess, STATUS_COLOR, STATUS_LABEL } from '@/lib/requests';
 
 type Tab = 'orders' | 'reviews' | 'chat' | 'profile';
@@ -178,7 +178,7 @@ export default function ClientCabinet({ onClose, onCreateOrder }: {
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-zinc-900 truncate">
-                {cab.profile ? `${cab.profile.name} ${cab.profile.last_name}` : 'Кабинет'}
+                {cab.profile ? formatProfileFullName(cab.profile) : 'Кабинет'}
               </h3>
               <p className="text-[11px] text-zinc-400 truncate">
                 {cab.profile ? formatProfilePhone(cab.profile.phone) : ''}
@@ -367,7 +367,7 @@ export default function ClientCabinet({ onClose, onCreateOrder }: {
                   )}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[15px] font-black text-zinc-900 truncate">{cab.profile.name} {cab.profile.last_name}</p>
+                  <p className="text-[15px] font-black text-zinc-900 truncate">{formatProfileFullName(cab.profile)}</p>
                   <p className="text-[13px] text-zinc-600 font-semibold">{formatProfilePhone(cab.profile.phone)}</p>
                   {cab.profile.contact && <p className="text-[12px] text-zinc-500 truncate">{cab.profile.contact}</p>}
                 </div>

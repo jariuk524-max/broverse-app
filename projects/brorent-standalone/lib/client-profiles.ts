@@ -21,6 +21,8 @@ export type ClientProfile = {
   phone: string;
   name: string;
   last_name: string;
+  /** Отчество — необязательно (не у всех есть) */
+  patronymic?: string;
   /** Аватар: dataURL (клиент ужимает до 256×256 JPEG) */
   photo?: string | null;
   /** Доп. контакт: Telegram или email */
@@ -57,6 +59,7 @@ const NAME_RE = /^[\p{L}][\p{L}\s'-]{1,59}$/u;
 export type ProfileInput = {
   name: unknown;
   last_name: unknown;
+  patronymic?: unknown;
   photo?: unknown;
   contact?: unknown;
   entity_type?: unknown;
@@ -68,7 +71,7 @@ export type ProfileInput = {
 
 /** Валидация формы профиля → { ok, value } или { error } (сообщения для клиента) */
 export function validateProfileInput(input: ProfileInput):
-  | { ok: true; value: Pick<ClientProfile, 'name' | 'last_name' | 'photo' | 'contact' | 'entity_type' | 'org' | 'gender'> & {
+  | { ok: true; value: Pick<ClientProfile, 'name' | 'last_name' | 'patronymic' | 'photo' | 'contact' | 'entity_type' | 'org' | 'gender'> & {
       consent: ClientProfileConsent;
       contract?: ClientProfile['contract'];
     } }
@@ -77,6 +80,10 @@ export function validateProfileInput(input: ProfileInput):
   const last_name = String(input.last_name || '').trim().replace(/\s+/g, ' ');
   if (!NAME_RE.test(name)) return { ok: false, error: 'Укажите имя (2–60 символов)' };
   if (!NAME_RE.test(last_name)) return { ok: false, error: 'Укажите фамилию (2–60 символов)' };
+  const patronymic = String(input.patronymic || '').trim().replace(/\s+/g, ' ');
+  if (patronymic && !NAME_RE.test(patronymic)) {
+    return { ok: false, error: 'Укажите отчество без ошибок (2–60 символов)' };
+  }
 
   const entity_type: ClientEntityType = input.entity_type === 'legal' ? 'legal' : 'individual';
   const org = String(input.org || '').trim();
@@ -111,7 +118,14 @@ export function validateProfileInput(input: ProfileInput):
     ? { type: String(input.contract.type || 'client'), version: String(input.contract.version || ''), at: String(input.contract.at) }
     : undefined;
 
-  return { ok: true, value: { name, last_name, photo, contact, entity_type, org: org || undefined, gender, consent, contract } };
+  return { ok: true, value: { name, last_name, patronymic: patronymic || undefined, photo, contact, entity_type, org: org || undefined, gender, consent, contract } };
+}
+
+/** «Имя Отчество Фамилия» — отчество вставляется только если заполнено */
+export function formatProfileFullName(
+  p: Pick<ClientProfile, 'name' | 'last_name'> & { patronymic?: string }
+): string {
+  return [p.name, p.patronymic, p.last_name].filter(Boolean).join(' ');
 }
 
 /** Профиль заполнен (для определения «зарегистрирован») */

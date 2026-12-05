@@ -80,7 +80,7 @@ export default function Header() {
               </button>
               <button type="button" onClick={() => setShowCabinet(true)}
                 className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-zinc-900 text-white text-[13px] font-bold hover:bg-zinc-800 active:scale-95 transition-all">
-                <User size={14} /> Кабинет
+                <User size={14} /> Профиль
                 {activeCount > 0 && (
                   <span className="ml-0.5 w-5 h-5 rounded-full bg-[#00BCD4] text-[10px] flex items-center justify-center">{activeCount}</span>
                 )}

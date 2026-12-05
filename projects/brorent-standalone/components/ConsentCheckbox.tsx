@@ -38,7 +38,7 @@ export default function ConsentCheckbox({
       />
       <span className="text-[11px] leading-snug text-zinc-500">
         Я совершеннолетний и даю{' '}
-        <b className="text-zinc-700">согласие на обработку персональных данных</b> (имя, телефон,
+        <b className="text-zinc-700">согласие на обработку персональных данных</b> (ФИО, телефон,
         адрес, сообщения) и на использование файлов <b className="text-zinc-700">cookie</b>{' '}
         в соответствии с{' '}
         <Link href="/privacy" className="underline text-zinc-700 hover:text-zinc-900">
