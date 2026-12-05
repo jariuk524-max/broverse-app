@@ -45,7 +45,7 @@ export default function KeyboardDismiss() {
         const el = document.activeElement;
         if (el instanceof HTMLElement) el.blur();
       }}
-      className="fixed right-3 z-[130] flex h-10 w-10 items-center justify-center rounded-full border border-zinc-200 bg-white shadow-lg transition-transform active:scale-95"
+      className="fixed right-3 z-[350] flex h-10 w-10 items-center justify-center rounded-full border border-zinc-200 bg-white shadow-lg transition-transform active:scale-95"
       style={{ bottom }}
     >
       <X size={18} className="text-zinc-500" />
