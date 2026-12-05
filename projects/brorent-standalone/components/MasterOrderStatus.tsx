@@ -7,6 +7,7 @@ import ConsentCheckbox from '@/components/ConsentCheckbox';
 import ContractAccept from '@/components/ContractAccept';
 import OrderChat from '@/components/OrderChat';
 import type { MasterAd } from '@/lib/master-ads';
+import { useClientCabinet } from '@/lib/client-cabinet-context';
 
 /** Прямая заявка ждёт ответа мастера, затем клиенту предлагают альтернативы */
 const DIRECT_TIMEOUT_MS = 3 * 60 * 1000;
@@ -97,6 +98,10 @@ export default function MasterOrderStatus({
   const [pdConsent, setPdConsent] = useState(false);
   const [contractOk, setContractOk] = useState(!clientPhone); // без телефона опираемся на подпись из OrderModal
   const [, setClock] = useState(0);
+  // Контакты мастера закрыты гостю (сервер отдаёт contactsLocked) — кнопка регистрации
+  const [contactsLocked, setContactsLocked] = useState(false);
+  const [contactTick, setContactTick] = useState(0);
+  const cab = useClientCabinet();
 
   // Живой статус: переговоры о цене → принят → работа завершена (к оплате) → оплачено; иначе отказ/истекло
   useEffect(() => {
@@ -105,6 +110,7 @@ export default function MasterOrderStatus({
     const tick = async () => {
       const snap = await getRequestSnapshot(orderId);
       if (!alive || !snap) return;
+      setContactsLocked(!!snap.contactsLocked);
       if (snap.masterPrice !== null) setMasterPrice(snap.masterPrice);
       if (snap.priceAgreed) setPriceAgreed(true);
       // Телефон/фото мастера приходят после принятия заказа — сохраняем до закрытия
@@ -157,7 +163,25 @@ export default function MasterOrderStatus({
     tick();
     const t = setInterval(tick, 5000);
     return () => { alive = false; clearInterval(t); };
-  }, [phase, deadline, orderId]);
+  }, [phase, deadline, orderId, contactTick]);
+
+  /** Контакты закрыты: после регистрации снимок отдаст телефон/фото мастера */
+  const unlockContacts = () => {
+    cab.requireRegistered(
+      () => setContactTick((v) => v + 1),
+      'Чтобы увидеть контакты мастера (телефон и фото), нужен профиль клиента.'
+    );
+  };
+
+  const lockedContactsCta = contactsLocked && !masterContact ? (
+    <button
+      type="button"
+      onClick={unlockContacts}
+      className="mx-auto max-w-[300px] mb-4 flex items-center justify-center gap-1.5 rounded-2xl bg-zinc-900 text-white px-4 py-2.5 text-[12px] font-bold hover:bg-zinc-800 transition-colors"
+    >
+      <Phone size={13} /> Контакты мастера — после регистрации
+    </button>
+  ) : null;
 
   /** Клиент согласился на цену мастера — мастер может взять заказ */
   const confirmPrice = async () => {
@@ -262,8 +286,9 @@ export default function MasterOrderStatus({
         </div>
         <h3 className="text-lg font-bold text-zinc-900 mb-2">Работа завершена — к оплате</h3>
         <p className="text-sm text-zinc-500 mb-1">{currentName ? `Мастер ${currentName} · ` : ''}{serviceName}</p>
-        {/* Контакты мастера открыты до закрытия заказа оплатой */}
+        {/* Контакты мастера открыты до закрытия заказа оплатой (зарегистрированным) */}
         <MasterContactBlock name={currentName} contact={masterContact} />
+        {lockedContactsCta}
         <div className="mx-auto max-w-[300px] mb-4 p-3.5 bg-zinc-50 rounded-2xl">
           <div className="flex items-center justify-center gap-2 mb-2">
             <span className="text-[11px] font-bold text-zinc-500 uppercase tracking-wide">Сумма к оплате</span>
@@ -386,8 +411,9 @@ export default function MasterOrderStatus({
         {masterPrice !== null && (
           <p className="text-sm font-bold text-zinc-900 mb-1">Согласованная цена: {masterPrice.toLocaleString('ru-RU')} ₽</p>
         )}
-        {/* После «Заказ взял» клиенту открываются имя/фото/телефон мастера */}
+        {/* После «Заказ взял» клиенту открываются имя/фото/телефон мастера (зарегистрированным) */}
         <MasterContactBlock name={currentName} contact={masterContact} />
+        {lockedContactsCta}
         {/* Реквизиты открываются после «Заказ взял» — для оплаты мастеру */}
         {hasReq && (
           <div className="mx-auto max-w-[300px] mb-3 p-3 bg-zinc-50 rounded-2xl space-y-1.5 text-left">

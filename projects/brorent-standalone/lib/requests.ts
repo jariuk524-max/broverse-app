@@ -221,21 +221,35 @@ export async function deleteRequest(id: string): Promise<boolean> {
   return true;
 }
 
-/** Ищет заявки клиента по номеру телефона (для формы отзыва) */
+/** Канон ключ телефона для поиска: «+7 (900) …» / «8900…» / «7900…» → «7900…» */
+function phoneMatchKey(raw: unknown): string {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (d.length === 11 && d.startsWith('8')) d = '7' + d.slice(1);
+  if (d.length === 10 && d.startsWith('9')) d = '7' + d;
+  return d;
+}
+
+/**
+ * Ищет заявки клиента по номеру телефона (кабинет, форма отзыва).
+ * В заявках номер хранится в разном виде («+7 (900) 555-44-33» из маски
+ * формы или «79005554433» из сессии) — ilike по цифрам не матчит формат,
+ * поэтому сверяем нормализованные цифры по окну последних заявок.
+ */
 export async function findRequestsByPhone(phone: string): Promise<ServiceRequest[]> {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.length < 6) return [];
+  const key = phoneMatchKey(phone);
+  if (key.length < 6) return [];
   const { data, error } = await getSupabase()
     .from('orders')
     .select('*')
-    .ilike('client_phone', `%${digits}%`)
     .order('created_at', { ascending: false })
-    .limit(20);
+    .limit(500);
   if (error) {
     console.error('[Requests] Supabase search error:', error);
     return [];
   }
-  return (data || []) as ServiceRequest[];
+  return ((data || []) as ServiceRequest[])
+    .filter((o) => phoneMatchKey(o.client_phone) === key)
+    .slice(0, 20);
 }
 
 /** Клиент оставляет отзыв: решён ли вопрос + комментарий (+ оценка) */
@@ -278,6 +292,8 @@ export async function getRequestSnapshot(id: string): Promise<{
   /** Имя/фото/телефон мастера — открываются после «Заказ взял» и до закрытия заказа */
   masterPhone: string | null;
   masterPhoto: string | null;
+  /** Контакты закрыты: клиент без профиля (предложение зарегистрироваться) */
+  contactsLocked: boolean;
   declinedBy: string | null;
   /** Клиент согласился искать другого мастера — заявка в общем пуле */
   rematchAgreed: boolean;

@@ -19,7 +19,7 @@ try {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       url: 'https://broverse-client.vercel.app/api/client-webhook',
-      allowed_updates: ['message'],
+      allowed_updates: ['message', 'callback_query'],
     }),
   });
   const hookData = await hook.json();

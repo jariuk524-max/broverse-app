@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { loadMasterContact } from '@/lib/master-public-data';
+import { CLIENT_SESSION_COOKIE, readClientSession } from '@/lib/client-auth';
+import { loadProfile } from '@/lib/client-profiles-store';
 
 /** Публичный снимок заявки для клиента: статус + финансы (сумма, реквизиты, оплата) */
 export async function GET(req: NextRequest) {
@@ -29,17 +31,25 @@ export async function GET(req: NextRequest) {
     // после выполнения + оплаты — исчезают (заказ уходит в историю)
     const requisitesOpen =
       (data.status === 'accepted' || data.status === 'awaiting_payment') && !meta.payment_confirmed_at;
-    // Имя/фото/телефон мастера открываются клиенту только после «Заказ взял»
-    // и исчезают после выполнения + оплаты (реквизиты закрываются)
+    // Имя/фото/телефон мастера открываются клиенту только после «Заказ взял»,
+    // исчезают после выполнения + оплаты — и только ЗАРЕГИСТРИРОВАННЫМ клиентам
+    // (гость без профиля контакты не видит — contactsLocked, UI предлагает регистрацию)
     let masterPhone: string | null = null;
     let masterPhoto: string | null = null;
+    let registered = false;
     if (requisitesOpen) {
-      const contact = await loadMasterContact(meta.master_id as string | undefined);
-      masterPhone = (typeof meta.master_phone === 'string' && meta.master_phone) || contact?.phone || null;
-      masterPhoto = contact?.photo || null;
+      const session = readClientSession(req.cookies.get(CLIENT_SESSION_COOKIE)?.value);
+      registered = !!(session && (await loadProfile(session.phone)));
+      if (registered) {
+        const contact = await loadMasterContact(meta.master_id as string | undefined);
+        masterPhone = (typeof meta.master_phone === 'string' && meta.master_phone) || contact?.phone || null;
+        masterPhoto = contact?.photo || null;
+      }
     }
     return NextResponse.json({
       order: {
+        /** Контакты мастера закрыты: реквизиты открыты, но профиля у клиента нет */
+        contactsLocked: requisitesOpen && !registered,
         status: data.status,
         masterId: meta.master_id ?? null,
         masterName: meta.master_name ?? null,

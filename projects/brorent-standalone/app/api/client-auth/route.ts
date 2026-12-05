@@ -20,12 +20,13 @@ export async function POST(req: NextRequest) {
 
     // ── Код входа ──────────────────────────────────────────────────────
     if (action === 'request-code') {
-      const result = await createClientAttempt(body?.phone);
+      const result = await createClientAttempt(body?.phone, body?.initData);
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
       return NextResponse.json({
         ok: true,
         att: result.att,
         sent: result.sent,
+        ...(result.code ? { code: result.code } : {}),
         bot: 'https://t.me/Broverse_ru_bot',
         start: `https://t.me/Broverse_ru_bot?start=${result.att}`,
       });
@@ -52,8 +53,14 @@ export async function POST(req: NextRequest) {
     // Приложение опрашивает поллингом: ok → сессия на год; pending → ждём дальше.
     if (action === 'check') {
       const att = String(body?.att || '').slice(0, 64);
-      const result = await consumeClientConfirm(att);
-      if (!result.ok) return NextResponse.json({ ok: false, pending: result.pending });
+      const result = await consumeClientConfirm(att, body?.initData);
+      if (!result.ok) {
+        return NextResponse.json({
+          ok: false,
+          pending: result.pending,
+          ...(result.code ? { code: result.code } : {}),
+        });
+      }
 
       const res = NextResponse.json({ ok: true, session: result.session });
       res.cookies.set(CLIENT_SESSION_COOKIE, signClientSession(result.session), {

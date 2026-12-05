@@ -2,12 +2,12 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import Link from 'next/link';
-import { Sparkles, History, X, ArrowLeft, Phone, MessageCircle, Star } from 'lucide-react';
-import OrderModal, { type OrderServiceItem } from '@/components/OrderModal';
-import FeedbackModal from '@/components/FeedbackModal';
-import OrderHistoryCard, { type StoredOrder, type OrderSnapshot } from '@/components/OrderHistoryCard';
+import { Sparkles, User, X } from 'lucide-react';
+import OrderModal from '@/components/OrderModal';
 import TimeWeatherPill from '@/components/TimeWeatherPill';
-import { getRequestSnapshot } from '@/lib/requests';
+import ClientCabinet from '@/components/ClientCabinet';
+import { useClientCabinet } from '@/lib/client-cabinet-context';
+import type { StoredOrder } from '@/components/OrderHistoryCard';
 
 function getOrders(): StoredOrder[] {
   if (typeof window === 'undefined') return [];
@@ -24,51 +24,26 @@ function saveOrder(order: StoredOrder) {
 
 export { saveOrder };
 
+const ACTIVE_STATUSES = new Set(['new', 'review', 'approved', 'accepted', 'awaiting_payment']);
+
 export default function Header() {
   const [showAbout, setShowAbout] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
   const [showOrder, setShowOrder] = useState(false);
-  const [showFeedback, setShowFeedback] = useState(false);
+  const [showCabinet, setShowCabinet] = useState(false);
   const [aboutVisible, setAboutVisible] = useState(false);
-  const [historyVisible, setHistoryVisible] = useState(false);
-  const [orders, setOrders] = useState<StoredOrder[]>([]);
-  const [snapshots, setSnapshots] = useState<Record<string, OrderSnapshot>>({});
+  const cab = useClientCabinet();
 
   useEffect(() => {
     if (showAbout) requestAnimationFrame(() => requestAnimationFrame(() => setAboutVisible(true)));
     else setAboutVisible(false);
   }, [showAbout]);
 
-  useEffect(() => {
-    if (showHistory) {
-      const loaded = getOrders();
-      setOrders(loaded);
-      requestAnimationFrame(() => requestAnimationFrame(() => setHistoryVisible(true)));
-    } else setHistoryVisible(false);
-  }, [showHistory]);
-
-  // Живой статус из Supabase: «к оплате», сумма, реквизиты; поллинг пока история открыта
-  useEffect(() => {
-    if (!showHistory) return;
-    let alive = true;
-    const load = async () => {
-      const withId = getOrders().filter((o) => o.requestId); // напрямую: state в замыкании ещё пуст при первом открытии
-      if (!withId.length) return;
-      const entries = await Promise.all(
-        withId.map(async (o) => [o.requestId!, await getRequestSnapshot(o.requestId!)] as const)
-      );
-      if (!alive) return;
-      const next: Record<string, OrderSnapshot> = {};
-      for (const [id, snap] of entries) if (snap) next[id] = snap;
-      setSnapshots(next);
-    };
-    void load();
-    const t = setInterval(load, 15000);
-    return () => { alive = false; clearInterval(t); };
-  }, [showHistory]);
-
   const handleCloseAbout = useCallback(() => { setAboutVisible(false); setTimeout(() => setShowAbout(false), 300); }, []);
-  const handleCloseHistory = useCallback(() => { setHistoryVisible(false); setTimeout(() => setShowHistory(false), 300); }, []);
+
+  // Бейдж кабинета — количество активных заявок (только после регистрации)
+  const activeCount = cab.registered && cab.orders
+    ? cab.orders.filter((o) => ACTIVE_STATUSES.has(o.status)).length
+    : 0;
 
   return (
     <>
@@ -103,18 +78,13 @@ export default function Header() {
                 className="px-4 py-2.5 rounded-full bg-zinc-900 text-white text-[13px] font-bold hover:bg-zinc-800 active:scale-95 transition-all">
                 О нас
               </button>
-              <button type="button" onClick={() => setShowHistory(true)}
+              <button type="button" onClick={() => setShowCabinet(true)}
                 className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-zinc-900 text-white text-[13px] font-bold hover:bg-zinc-800 active:scale-95 transition-all">
-                <History size={14} /> История {orders.length > 0 && <span className="ml-1 w-5 h-5 rounded-full bg-[#00BCD4] text-[10px] flex items-center justify-center">{orders.length}</span>}
+                <User size={14} /> Кабинет
+                {activeCount > 0 && (
+                  <span className="ml-0.5 w-5 h-5 rounded-full bg-[#00BCD4] text-[10px] flex items-center justify-center">{activeCount}</span>
+                )}
               </button>
-              <button type="button" onClick={() => setShowFeedback(true)}
-                className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-zinc-100 text-zinc-600 text-[13px] font-bold hover:bg-zinc-200 active:scale-95 transition-all">
-                <Star size={14} /> Отзыв
-              </button>
-              <Link href="/chat"
-                className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-zinc-100 text-zinc-600 text-[13px] font-bold hover:bg-zinc-200 active:scale-95 transition-all">
-                <MessageCircle size={14} /> Чат
-              </Link>
             </div>
           </div>
         </div>
@@ -139,7 +109,7 @@ export default function Header() {
                 <div className="space-y-2">
                   {['Как выбрать мастера для химчистки', '5 советов по ремонту квартиры', 'Что нужно знать при переезде'].map((t, i) => (
                     <div key={i} className="p-3 rounded-xl bg-zinc-50">
-                      <p className="text-[13px] font-semibold text-zinc-900">{t}</p>
+                      <p className="text-[13px] font-semibold text-zinc-700">{t}</p>
                     </div>
                   ))}
                 </div>
@@ -157,41 +127,12 @@ export default function Header() {
         </div>
       )}
 
-      {/* History modal */}
-      {showHistory && (
-        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center">
-          <div className={`absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-300 ${historyVisible ? 'opacity-100' : 'opacity-0'}`} onClick={handleCloseHistory} />
-          <div className={`relative w-full sm:max-w-[420px] mx-4 bg-white rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden transition-all duration-300 ease-out max-h-[85vh] overflow-y-auto ${historyVisible ? 'translate-y-0 opacity-100' : 'translate-y-full sm:translate-y-8 opacity-0'}`}>
-            <div className="sticky top-0 z-10 bg-white border-b border-zinc-100 p-4 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-zinc-900">История заказов</h3>
-              <button type="button" onClick={handleCloseHistory} className="p-1.5 rounded-full hover:bg-zinc-100"><X size={18} className="text-zinc-400" /></button>
-            </div>
-            <div className="p-4">
-              {orders.length === 0 ? (
-                <div className="text-center py-10">
-                  <History size={40} className="text-zinc-200 mx-auto mb-3" />
-                  <p className="text-[13px] text-zinc-400">Пока нет заказов</p>
-                  <p className="text-[11px] text-zinc-300 mt-1">Ваши заказы появятся здесь</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {orders.map((order) => (
-                    <OrderHistoryCard
-                      key={order.id}
-                      order={order}
-                      snap={order.requestId ? snapshots[order.requestId] : undefined}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Feedback modal */}
-      {showFeedback && (
-        <FeedbackModal onClose={() => setShowFeedback(false)} />
+      {/* Кабинет клиента: заявки · отзывы · чат · профиль */}
+      {showCabinet && (
+        <ClientCabinet
+          onClose={() => setShowCabinet(false)}
+          onCreateOrder={() => { setShowCabinet(false); setShowOrder(true); }}
+        />
       )}
 
       {/* Order modal */}

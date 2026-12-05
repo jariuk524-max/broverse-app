@@ -24,6 +24,9 @@ type Region = { id: string; name: string; lat: number; lng: number };
 /** Анкета мастера: имя/телефон/фото для панели связи */
 type MasterAd = { master_id?: string; master_name?: string; phone?: string; photos?: string[] };
 
+/** Публичный каталог анкет (/api/masters/ads) — фото и имя профиля для таблетки на карте */
+type CatalogAd = { master: { id: string; name?: string; photo?: string } };
+
 type Presence = {
   master_id: string;
   name: string;
@@ -218,6 +221,7 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
   const [presence, setPresence] = useState<Presence[]>([]);
   const [regions, setRegions] = useState<Region[]>([]);
   const [masterAds, setMasterAds] = useState<MasterAd[]>([]);
+  const [catalogAds, setCatalogAds] = useState<CatalogAd[]>([]);
   const [loading, setLoading] = useState(true);
   const [showFinished, setShowFinished] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
@@ -239,7 +243,7 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
 
   const load = useCallback(async (withSpinner = false) => {
     if (withSpinner) setLoading(true);
-    const [list, regs, presenceBody, ads] = await Promise.all([
+    const [list, regs, presenceBody, ads, catalog] = await Promise.all([
       listServiceRequests(),
       fetch('/api/regions', { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
@@ -253,11 +257,16 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => (Array.isArray(j) ? (j as MasterAd[]) : []))
         .catch(() => []),
+      fetch('/api/masters/ads', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => (Array.isArray(j) ? (j as CatalogAd[]) : []))
+        .catch(() => []),
     ]);
     setOrders(list);
     setRegions(regs);
     setPresence(presenceBody);
     setMasterAds(ads);
+    setCatalogAds(catalog);
     if (withSpinner) setLoading(false);
   }, []);
 
@@ -288,6 +297,16 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
     onShift.forEach((p) => map.set(p.master_id, p));
     return map;
   }, [onShift]);
+
+  /** Профиль мастера из публичного каталога — фото и имя для таблетки на карте */
+  const adByMaster = useMemo(() => {
+    const map = new Map<string, { name?: string; photo?: string }>();
+    catalogAds.forEach((ad) => {
+      const id = ad?.master?.id;
+      if (id && id !== 'master') map.set(id, { name: ad.master.name, photo: ad.master.photo || '' });
+    });
+    return map;
+  }, [catalogAds]);
 
   const activeOrders = useMemo(
     () => visible.filter((o) => o.status === 'accepted'),
@@ -394,7 +413,7 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
     source.setData({ type: 'FeatureCollection', features });
   }, [visible, presenceByMaster, regions, styleReady]);
 
-  // Мастера на смене — зелёная/красная капля с именем под ней
+  // Мастера на смене — таблетка с фото профиля и именем (зелёная/красная = статус)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -407,15 +426,22 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
       const color = online ? '#10B981' : '#DC2626';
       const order = visible.find((o) => o.id === master.active_order_id) ||
         visible.find((o) => o.status === 'accepted' && masterIdOf(o) === master.master_id);
+      const ad = adByMaster.get(master.master_id);
+      const profileName = (ad?.name || master.name || 'Мастер').trim();
+      const photo = ad?.photo || '';
+      const initial = profileName.charAt(0).toUpperCase();
       const element = document.createElement('div');
       element.style.zIndex = '5';
-      // Капля (teardrop) с 👤 — форма отличает мастера от таблеток заказов;
-      // статус виден по цвету: зелёный — на смене, красный — перерыв.
-      element.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;">
-        <div style="width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${color};border:2.5px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,0.28);display:flex;align-items:center;justify-content:center;">
-          <span style="transform:rotate(45deg);font-size:14px;line-height:1;">👤</span>
+      // Таблетка: фото профиля + имя (из анкеты), цвет = статус смены.
+      element.innerHTML = `<div style="display:flex;cursor:pointer;">
+        <div style="display:flex;align-items:center;gap:5px;background:#fff;border:2px solid ${color};border-radius:999px;padding:3px 9px 3px 3px;box-shadow:0 4px 14px rgba(0,0,0,0.28);white-space:nowrap;">
+          <span style="position:relative;width:24px;height:24px;border-radius:50%;overflow:hidden;background:${color}22;display:flex;align-items:center;justify-content:center;font:800 11px -apple-system,sans-serif;color:${color};flex:none;">
+            <span style="position:absolute;">${esc(initial)}</span>
+            ${photo ? `<img src="${esc(photo)}" alt="" style="position:relative;width:100%;height:100%;object-fit:cover;" onerror="this.remove()" />` : ''}
+          </span>
+          <span style="font:800 10.5px -apple-system,sans-serif;color:#18181b;">${esc(shortName(profileName))}</span>
+          ${order ? `<span style="font:700 9.5px -apple-system,sans-serif;color:#71717a;max-width:90px;overflow:hidden;text-overflow:ellipsis;">· ${esc(order.service_name || 'заказ')}</span>` : ''}
         </div>
-        <div style="margin-top:3px;font:800 10px -apple-system,sans-serif;color:#18181b;background:rgba(255,255,255,0.94);padding:1px 7px;border-radius:999px;border:1.5px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.18);white-space:nowrap;">${esc(shortName(master.name))}${order ? ` · ${esc(order.service_name || 'заказ')}` : ''}</div>
       </div>`;
       const popup = `<div style="font-family:-apple-system,sans-serif;min-width:190px;">
         <div style="font-size:9px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:${color};margin-bottom:3px;">${online ? 'На смене' : 'Перерыв'}</div>
@@ -440,7 +466,7 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
       });
       masterMarkers.current.push(marker);
     });
-  }, [onShift, visible, mapReady]);
+  }, [onShift, visible, mapReady, adByMaster]);
 
   // Заказы: плашки со статусом, мастером и временем
   useEffect(() => {

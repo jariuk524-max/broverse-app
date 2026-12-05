@@ -10,8 +10,11 @@ import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { isDataUnlockedNow } from '@/lib/data-lock';
 import { useClientAuth } from '@/lib/use-client-auth';
+import ClientRegistrationSheet, { ClientGateLoading } from '@/components/ClientRegistrationSheet';
+import { useClientCabinet } from '@/lib/client-cabinet-context';
 import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
+import { useSheetExpand, SheetHandle } from '@/components/SheetExpand';
 
 interface RequestModalProps {
   serviceName?: string;
@@ -51,6 +54,9 @@ export default function RequestModal({
 
   // Вход клиента: первая заявка требует телефон + код из бота
   const auth = useClientAuth();
+  // Гейт кабинета: без профиля — сначала регистрация
+  const cab = useClientCabinet();
+  const sheet = useSheetExpand();
 
   // Где работает BroVerse — выбор региона из справочника руководителя;
   // город по умолчанию — общий выбор клиента (виджет на главной)
@@ -100,6 +106,7 @@ export default function RequestModal({
     setSubmitting(false);
     if (res) {
       setSubmitted(true);
+      void cab.refreshOrders();
       fetch('/api/telegram-notify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -110,11 +117,18 @@ export default function RequestModal({
     }
   }, [canSubmit, auth, brand, serviceName, domain, phone, address, photo, description, activeCityName, activeCity]);
 
+  // Гость без профиля: вместо формы — регистрация
+  if (cab.loading) return <ClientGateLoading onClose={handleClose} />;
+  if (!cab.registered) return <ClientRegistrationSheet onClose={handleClose} />;
+
   if (submitted) {
     return (
       <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center js-modal">
         <div className="absolute inset-0 bg-black/50 backdrop-blur-sm anim-fade" onClick={handleClose} />
         <div className="relative w-full sm:max-w-[400px] mx-4 mb-4 sm:mb-0 bg-white rounded-[24px] p-8 text-center shadow-2xl anim-pop">
+          <button type="button" onClick={handleClose} aria-label="Закрыть" className={`absolute right-3 top-3 p-1.5 rounded-full hover:bg-zinc-100 transition-colors ${TAP}`}>
+            <X size={18} className="text-zinc-400" />
+          </button>
           <div className="mx-auto w-16 h-16 rounded-full bg-emerald-50 flex items-center justify-center mb-4">
             <CheckCircle2 size={32} className="text-emerald-500" />
           </div>
@@ -138,10 +152,12 @@ export default function RequestModal({
     <>
     <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center js-modal">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm anim-fade" onClick={handleClose} />
-      <div className="relative w-full sm:max-w-[420px] mx-4 bg-white rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col anim-sheet">
+      <div className="relative w-full sm:max-w-[420px] mx-4 bg-white rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col anim-sheet" style={sheet.panelStyle}>
 
         {/* Header */}
-        <div className="shrink-0 bg-white border-b border-zinc-100 p-4 sm:p-5 flex items-center justify-between">
+        <div className="shrink-0 bg-white border-b border-zinc-100 p-4 sm:p-5" {...sheet.drag}>
+          <SheetHandle toggle={sheet.toggle} />
+          <div className="flex items-center justify-between">
           <div>
             <h3 className="text-sm sm:text-base font-bold text-zinc-900">Оставить заявку</h3>
             <p className="text-[11px] text-zinc-400">{brand} · {serviceName}</p>
@@ -149,6 +165,7 @@ export default function RequestModal({
           <button type="button" onClick={handleClose} className={`p-1.5 rounded-full hover:bg-zinc-100 transition-colors ${TAP}`}>
             <X size={18} className="text-zinc-400" />
           </button>
+          </div>
         </div>
 
         {/* Scrollable content */}

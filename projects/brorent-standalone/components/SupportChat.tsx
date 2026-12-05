@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Send, X, Loader2, Paperclip, Users } from 'lucide-react';
+import { useSheetExpand, SheetHandle } from '@/components/SheetExpand';
 
 type Contact = {
   id: string;
@@ -124,6 +125,7 @@ export default function SupportChat({
   const [err, setErr] = useState('');
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const sheet = useSheetExpand();
 
   const mySide: 'admin' | 'staff' = session.roles.includes('team') ? 'admin' : 'staff';
   const me = contacts?.me || { login: session.login, name: session.display_name || session.login, avatar_url: session.avatar_url };
@@ -240,9 +242,11 @@ export default function SupportChat({
   return (
     <div className="fixed inset-0 z-[101] flex items-end sm:items-center justify-center">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm anim-fade" onClick={onClose} />
-      <div className="relative w-full sm:max-w-[440px] mx-4 bg-[#F2F2F7] rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden flex flex-col anim-sheet sm:anim-pop h-[86vh] sm:h-[620px]">
+      <div className="relative w-full sm:max-w-[440px] mx-4 bg-[#F2F2F7] rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden flex flex-col anim-sheet sm:anim-pop h-[86vh] sm:h-[620px]" style={sheet.panelStyle}>
         {/* Шапка */}
-        <div className="flex items-center justify-between gap-2 px-4 py-3 bg-white/80 backdrop-blur-xl border-b border-zinc-100 shrink-0">
+        <div className="shrink-0 bg-white/80 backdrop-blur-xl border-b border-zinc-100 px-4 pb-3 pt-1" {...sheet.drag}>
+          <SheetHandle toggle={sheet.toggle} />
+          <div className="flex items-center justify-between gap-2 py-2">
           <div className="flex items-center gap-2.5 min-w-0">
             {active && (
               <button
@@ -277,6 +281,7 @@ export default function SupportChat({
           <button type="button" onClick={onClose} aria-label="Закрыть" className="p-2 rounded-full hover:bg-zinc-100 transition-colors shrink-0">
             <X size={18} className="text-zinc-400" />
           </button>
+          </div>
         </div>
 
         {!active ? (

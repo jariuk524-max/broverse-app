@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { X, Send, Loader2, CheckCircle2, Star, Search, MessageSquare } from 'lucide-react';
 import { findRequestsByPhone, submitFeedback, feedbackAccess, type ServiceRequest } from '@/lib/requests';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
@@ -9,9 +9,14 @@ import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { isDataUnlockedNow } from '@/lib/data-lock';
 import { useClientAuth } from '@/lib/use-client-auth';
+import ClientRegistrationSheet, { ClientGateLoading } from '@/components/ClientRegistrationSheet';
+import { useClientCabinet } from '@/lib/client-cabinet-context';
+import { useSheetExpand, SheetHandle } from '@/components/SheetExpand';
 
 interface FeedbackModalProps {
   onClose: () => void;
+  /** Номер из профиля кабинета — подставляется в поиск заявок */
+  prefillPhone?: string;
 }
 
 const INPUT =
@@ -19,7 +24,7 @@ const INPUT =
 
 const TAP = 'touch-manipulation select-none';
 
-export default function FeedbackModal({ onClose }: FeedbackModalProps) {
+export default function FeedbackModal({ onClose, prefillPhone = '' }: FeedbackModalProps) {
   const [phone, setPhone] = useState('');
   const [searching, setSearching] = useState(false);
   const [orders, setOrders] = useState<ServiceRequest[] | null>(null);
@@ -37,6 +42,14 @@ export default function FeedbackModal({ onClose }: FeedbackModalProps) {
 
   // Вход клиента: просмотр заявок/отзыв требует телефон + код из бота
   const auth = useClientAuth();
+  // Гейт кабинета: без профиля — сначала регистрация
+  const cab = useClientCabinet();
+  const sheet = useSheetExpand();
+
+  // Кабинет передал номер профиля — подставляем в поиск (галку согласия ставит клиент)
+  useEffect(() => {
+    if (prefillPhone && !phone) setPhone(prefillPhone);
+  }, [prefillPhone, phone]);
 
   const search = useCallback(async () => {
     if (phone.replace(/\D/g, '').length < 6 || searching || !pdConsent) return; // 152-ФЗ
@@ -72,12 +85,19 @@ export default function FeedbackModal({ onClose }: FeedbackModalProps) {
   // 152-ФЗ: на время разработки вход закрыт заглушкой — данные не собираются
   if (DATA_COLLECTION_LOCKED && !isDataUnlockedNow()) return <DevStub variant="card" onClose={onClose} title="Отзывы временно закрыты" />;
 
+  // Гость без профиля: вместо формы — регистрация
+  if (cab.loading) return <ClientGateLoading onClose={onClose} />;
+  if (!cab.registered) return <ClientRegistrationSheet onClose={onClose} />;
+
   /* ── Успех ── */
   if (done) {
     return (
       <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center js-modal">
         <div className="absolute inset-0 bg-black/50 backdrop-blur-sm anim-fade" onClick={handleClose} />
         <div className="relative w-full sm:max-w-[400px] mx-4 mb-4 sm:mb-0 bg-white rounded-[24px] p-8 text-center shadow-2xl anim-pop">
+          <button type="button" onClick={handleClose} aria-label="Закрыть" className={`absolute right-3 top-3 p-1.5 rounded-full hover:bg-zinc-100 transition-colors ${TAP}`}>
+            <X size={18} className="text-zinc-400" />
+          </button>
           <div className="mx-auto w-16 h-16 rounded-full bg-emerald-50 flex items-center justify-center mb-4">
             <CheckCircle2 size={32} className="text-emerald-500" />
           </div>
@@ -102,15 +122,18 @@ export default function FeedbackModal({ onClose }: FeedbackModalProps) {
     return (
       <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center js-modal">
         <div className="absolute inset-0 bg-black/50 backdrop-blur-sm anim-fade" onClick={handleClose} />
-        <div className="relative w-full sm:max-w-[420px] mx-4 bg-white rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col anim-sheet">
-          <div className="shrink-0 bg-white border-b border-zinc-100 p-4 sm:p-5 flex items-center justify-between">
-            <div>
-              <h3 className="text-sm sm:text-base font-bold text-zinc-900">Отзыв о заявке</h3>
-              <p className="text-[11px] text-zinc-400 truncate max-w-[240px]">{selected.service_name}</p>
+        <div className="relative w-full sm:max-w-[420px] mx-4 bg-white rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col anim-sheet" style={sheet.panelStyle}>
+          <div className="shrink-0 bg-white border-b border-zinc-100 p-4 sm:p-5" {...sheet.drag}>
+            <SheetHandle toggle={sheet.toggle} />
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-zinc-900">Отзыв о заявке</h3>
+                <p className="text-[11px] text-zinc-400 truncate max-w-[240px]">{selected.service_name}</p>
+              </div>
+              <button type="button" onClick={() => setSelected(null)} className={`p-1.5 rounded-full hover:bg-zinc-100 transition-colors ${TAP}`}>
+                <X size={18} className="text-zinc-400" />
+              </button>
             </div>
-            <button type="button" onClick={() => setSelected(null)} className={`p-1.5 rounded-full hover:bg-zinc-100 transition-colors ${TAP}`}>
-              <X size={18} className="text-zinc-400" />
-            </button>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
@@ -213,15 +236,18 @@ export default function FeedbackModal({ onClose }: FeedbackModalProps) {
     <>
     <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center js-modal">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm anim-fade" onClick={handleClose} />
-      <div className="relative w-full sm:max-w-[420px] mx-4 bg-white rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col anim-sheet">
-        <div className="shrink-0 bg-white border-b border-zinc-100 p-4 sm:p-5 flex items-center justify-between">
-          <div>
-            <h3 className="text-sm sm:text-base font-bold text-zinc-900">Оставить отзыв</h3>
-            <p className="text-[11px] text-zinc-400">Найдите заявку по номеру телефона</p>
+      <div className="relative w-full sm:max-w-[420px] mx-4 bg-white rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col anim-sheet" style={sheet.panelStyle}>
+        <div className="shrink-0 bg-white border-b border-zinc-100 p-4 sm:p-5" {...sheet.drag}>
+          <SheetHandle toggle={sheet.toggle} />
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm sm:text-base font-bold text-zinc-900">Оставить отзыв</h3>
+              <p className="text-[11px] text-zinc-400">Найдите заявку по номеру телефона</p>
+            </div>
+            <button type="button" onClick={handleClose} className={`p-1.5 rounded-full hover:bg-zinc-100 transition-colors ${TAP}`}>
+              <X size={18} className="text-zinc-400" />
+            </button>
           </div>
-          <button type="button" onClick={handleClose} className={`p-1.5 rounded-full hover:bg-zinc-100 transition-colors ${TAP}`}>
-            <X size={18} className="text-zinc-400" />
-          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">

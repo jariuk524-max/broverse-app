@@ -14,6 +14,9 @@ import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { isDataUnlockedNow } from '@/lib/data-lock';
 import { useClientAuth } from '@/lib/use-client-auth';
+import ClientRegistrationSheet, { ClientGateLoading } from '@/components/ClientRegistrationSheet';
+import { useClientCabinet } from '@/lib/client-cabinet-context';
+import { useSheetExpand, SheetHandle } from '@/components/SheetExpand';
 
 export type OrderServiceItem = {
   name: string;
@@ -130,6 +133,9 @@ function fileToPhoto(file: File): Promise<string> {
 
 export default function OrderModal({ service, cartItems, onClose }: OrderModalProps) {
   const auth = useClientAuth();
+  // Гейт кабинета: без профиля клиент не создаёт заявки — сначала регистрация
+  const cab = useClientCabinet();
+  const sheet = useSheetExpand();
   const items = cartItems && cartItems.length > 0 ? cartItems : [service];
   // Заявка мастеру — упрощённый флоу: дата/время визита → контакты, без арендной логики
   const isMasterOrder = !!service.isMaster || items.some(i => i.isMaster);
@@ -326,16 +332,24 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
       createdAt: new Date().toISOString(),
     });
     setSubmitted(true);
+    void cab.refreshOrders(); // бейдж «Кабинет» в шапке
     } finally {
       setSubmitting(false);
     }
   }, [canSubmit, submitting, auth, service.name, service.brand, items, address, dateOption, customDate, timeSlot, rentDays, name, phone, comment, photo, grandTotal, deliveryType, returnType, paymentMethod, selectedAddons, activeCityName, activeCity, activeRegion]);
+
+  // Гость без профиля: вместо формы — регистрация (вход по коду → профиль)
+  if (cab.loading) return <ClientGateLoading onClose={handleClose} />;
+  if (!cab.registered) return <ClientRegistrationSheet onClose={handleClose} />;
 
   if (submitted) {
     return (
       <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center">
         <div className={`absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-300 ${closing ? 'opacity-0' : 'anim-fade'}`} onClick={handleClose} />
         <div className={`relative w-full sm:max-w-[400px] mx-4 mb-4 sm:mb-0 bg-white rounded-[24px] p-8 text-center shadow-2xl transition-all duration-300 ease-out ${closing ? 'translate-y-8 opacity-0 scale-95' : 'anim-pop'}`}>
+          <button type="button" onClick={handleClose} aria-label="Закрыть" className="absolute right-3 top-3 p-1.5 rounded-full hover:bg-zinc-100 transition-colors">
+            <X size={18} className="text-zinc-400" />
+          </button>
           {isMasterOrder && orderId ? (
             <MasterOrderStatus
               orderId={orderId}
@@ -369,10 +383,11 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
     <>
     <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center">
       <div className={`absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-300 ${closing ? 'opacity-0' : 'anim-fade'}`} onClick={handleClose} />
-      <div className={`relative w-full sm:max-w-[420px] mx-4 mb-0 sm:mb-0 bg-white rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden transition-all duration-300 ease-out max-h-[90vh] flex flex-col ${closing ? 'translate-y-full sm:translate-y-8 opacity-0 scale-95' : 'anim-sheet'}`}>
+      <div className={`relative w-full sm:max-w-[420px] mx-4 mb-0 sm:mb-0 bg-white rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden transition-all duration-300 ease-out max-h-[90vh] flex flex-col ${closing ? 'translate-y-full sm:translate-y-8 opacity-0 scale-95' : 'anim-sheet'}`} style={sheet.panelStyle}>
 
         {/* Header */}
-        <div className="shrink-0 bg-white border-b border-zinc-100 p-4 sm:p-5">
+        <div className="shrink-0 bg-white border-b border-zinc-100 p-4 sm:p-5" {...sheet.drag}>
+          <SheetHandle toggle={sheet.toggle} />
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[#E0F7FA] flex items-center justify-center">

@@ -5,6 +5,7 @@ import { Check, ChevronDown, MapPin } from 'lucide-react';
 import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
 import { regionTimezone, type Weather } from '@/lib/weather';
+import { useClientCabinet } from '@/lib/client-cabinet-context';
 
 /**
  * Компактная пилюля «город · время · погода» для хедера главной.
@@ -16,6 +17,7 @@ import { regionTimezone, type Weather } from '@/lib/weather';
 export default function TimeWeatherPill() {
   const { regions } = useRegions();
   const [cityId, setCityId] = useCityId();
+  const cab = useClientCabinet();
   const [open, setOpen] = useState(false);
   const [weather, setWeather] = useState<Weather | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -110,7 +112,16 @@ export default function TimeWeatherPill() {
                   type="button"
                   role="option"
                   aria-selected={active}
-                  onClick={() => { setCityId(r.id); setOpen(false); }}
+                  onClick={() => {
+                    setOpen(false);
+                    // Гость меняет город только после регистрации (вопрос «за 1 минуту»)
+                    if (r.id !== cityId) {
+                      cab.requireRegistered(
+                        () => setCityId(r.id),
+                        'Чтобы сменить город, нужен профиль клиента — подсказки, заявки и погода станут вашими.'
+                      );
+                    }
+                  }}
                   className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[14px] font-semibold transition-colors ${active ? 'bg-[#4285F4]/10 text-[#4285F4]' : 'text-zinc-700 hover:bg-zinc-100'}`}
                 >
                   {r.name}

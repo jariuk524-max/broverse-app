@@ -755,6 +755,32 @@ function OrdersTab({ session }: { session: Session }) {
   const [chatFor, setChatFor] = useState<string | null>(null);
   const [chatMsgs, setChatMsgs] = useState<{ id: string; from: string; text: string; at: string }[] | null>(null);
   const [chatBusy, setChatBusy] = useState(false);
+  // Непрочитанные входящие: новые заявки, которые сотрудник ещё не открывал.
+  // Очередь хранится per-login в localStorage — видна «сама», сверху списка, оранжевым.
+  const seenKey = `bv_admin_seen_requests:${session.login}`;
+  const [seen, setSeen] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(seenKey);
+      setSeen(raw ? (JSON.parse(raw) as Record<string, number>) : {});
+    } catch {
+      setSeen({});
+    }
+  }, [seenKey]);
+
+  const markSeen = (id: string) => {
+    setSeen((prev) => {
+      if (prev[id]) return prev;
+      const next = { ...prev, [id]: Date.now() };
+      const keys = Object.keys(next);
+      if (keys.length > 600) {
+        keys.sort((a, b) => next[a] - next[b]).slice(0, keys.length - 600).forEach((k) => { delete next[k]; });
+      }
+      try { localStorage.setItem(seenKey, JSON.stringify(next)); } catch { /* приватный режим */ }
+      return next;
+    });
+  };
 
   const toggleChat = async (id: string) => {
     if (chatFor === id) { setChatFor(null); setChatMsgs(null); return; }
@@ -868,8 +894,14 @@ function OrdersTab({ session }: { session: Session }) {
         return hay.includes(q);
       });
     }
-    return list;
-  }, [orders, filter, domainFilter, period, query]);
+    // Очередь входящих: непрочитанные новые → сверху, затем прочитанные,
+    // затем «На рассмотрении», остальные; внутри группы — свежие сверху.
+    const rank = (o: ServiceRequest) =>
+      o.status === 'new' ? (seen[o.id] ? 1 : 0) : o.status === 'review' ? 2 : 3;
+    return [...list].sort(
+      (a, b) => rank(a) - rank(b) || new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }, [orders, filter, domainFilter, period, query, seen]);
 
   /** Карта заявок: только модерация (new/review/rejected) — approved уходит на карту мастеров */
   const mapVisible = useMemo(
@@ -991,11 +1023,13 @@ function OrdersTab({ session }: { session: Session }) {
               const meta = o.metadata || {};
               const priceNum = orderPayPrice(o);
               const price = priceNum !== null ? String(priceNum) : '';
+              const unseen = o.status === 'new' && !seen[o.id];
               return (
                 <div
                   key={o.id}
+                  onClickCapture={() => { if (o.status === 'new') markSeen(o.id); }}
                   onClick={selectMode ? () => toggleSelected(o.id) : undefined}
-                  className={`bg-white rounded-[20px] p-4 shadow-sm transition-shadow ${selectMode ? 'cursor-pointer' : ''} ${selected.has(o.id) ? 'ring-2 ring-zinc-900' : ''}`}
+                  className={`${unseen ? 'bg-orange-50 border-l-4 border-l-orange-500 ring-1 ring-orange-200' : 'bg-white'} rounded-[20px] p-4 shadow-sm transition-shadow ${selectMode ? 'cursor-pointer' : ''} ${selected.has(o.id) ? 'ring-2 ring-zinc-900' : ''}`}
                 >
                   {selectMode && (
                     <div className="flex items-center gap-2 mb-2 pb-2 border-b border-zinc-100">
@@ -1027,7 +1061,8 @@ function OrdersTab({ session }: { session: Session }) {
                         </span>
                       )}
                     </div>
-                    <span className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold ${ADMIN_STATUS_COLOR[o.status] || 'bg-zinc-100 text-zinc-500'}`}>
+                    <span className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold ${unseen ? 'bg-orange-500 text-white' : ADMIN_STATUS_COLOR[o.status] || 'bg-zinc-100 text-zinc-500'}`}>
+                      {unseen && <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-white animate-pulse align-middle" />}
                       {STATUS_LABEL[o.status] || o.status}
                     </span>
                   </div>

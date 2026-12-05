@@ -83,12 +83,54 @@ async function saveStore(supabase: SupabaseClient, store: AuthStore) {
 }
 
 type CreateAttemptResult =
-  | { ok: true; att: string; sent: 'direct' }
-  | { ok: true; att: string; sent: 'link' }
+  | { ok: true; att: string; sent: 'direct'; code?: string }
+  | { ok: true; att: string; sent: 'link'; code?: string }
   | { ok: false; error: string };
 
+/**
+ * Валидация Telegram WebApp initData (HMAC SHA-256):
+ * secret = HMAC_SHA256(key="WebAppData", bot_token);
+ * hash   = HMAC_SHA256(secret, data_check_string),
+ * data_check_string — отсортированные key=value через "\n" без hash.
+ * Возвращает id пользователя только при успешной проверке подписи.
+ */
+export function verifyTelegramInitData(initData: unknown): { id: number } | null {
+  const raw = String(initData || '');
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!raw || raw.length > 8192 || !token) return null;
+  try {
+    const params = new URLSearchParams(raw);
+    const hash = params.get('hash');
+    if (!hash || !/^[0-9a-f]{64}$/i.test(hash)) return null;
+    params.delete('hash');
+    const dcs = [...params.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${k}=${v}`)
+      .join('\n');
+    const secret = createHmac('sha256', 'WebAppData').update(token).digest();
+    const calc = createHmac('sha256', secret).update(dcs).digest();
+    const a = Buffer.from(calc);
+    const b = Buffer.from(hash, 'hex');
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    const user = JSON.parse(params.get('user') || 'null');
+    const id = Number(user?.id);
+    if (!Number.isInteger(id) || id <= 0) return null;
+    return { id };
+  } catch {
+    return null;
+  }
+}
+
+/** Код в ответе — только для владельца привязанного чата (initData подтверждает личность) */
+function codeForTg(attemptChatId: number | null | undefined, initData: unknown, code: string): string | undefined {
+  if (attemptChatId == null) return undefined;
+  const tg = verifyTelegramInitData(initData);
+  if (!tg || Number(attemptChatId) !== tg.id) return undefined;
+  return code;
+}
+
 /** Код входа: привязанный чат получает его сразу, иначе — deep link в бота */
-export async function createClientAttempt(rawPhone: unknown): Promise<CreateAttemptResult> {
+export async function createClientAttempt(rawPhone: unknown, initData?: unknown): Promise<CreateAttemptResult> {
   const phone = normClientPhone(rawPhone);
   if (!phone) return { ok: false, error: 'Введите номер телефона' };
 
@@ -108,9 +150,19 @@ export async function createClientAttempt(rawPhone: unknown): Promise<CreateAtte
     const [reuseAtt, a] = live;
     // повторная доставка в чат — не чаще раза в минуту (не плодим сообщения)
     if (!a.confirmed && a.chat_id && now - (a.last_sent || a.created) >= SEND_COOLDOWN_MS) {
-      await sendClientCode(a.chat_id, a.code, reuseAtt);
+      const delivered = await sendClientCode(a.chat_id, a.code, reuseAtt);
+      if (!delivered) {
+        const fallback = codeForTg(a.chat_id, initData, a.code);
+        return { ok: true, att: reuseAtt, sent: 'link', ...(fallback !== undefined ? { code: fallback } : {}) };
+      }
     }
-    return { ok: true, att: reuseAtt, sent: a.chat_id ? 'direct' : 'link' };
+    const reuseCode = codeForTg(a.chat_id, initData, a.code);
+    return {
+      ok: true,
+      att: reuseAtt,
+      sent: a.chat_id ? 'direct' : 'link',
+      ...(reuseCode !== undefined ? { code: reuseCode } : {}),
+    };
   }
 
   const recent = Object.values(store.attempts).filter(
@@ -130,8 +182,12 @@ export async function createClientAttempt(rawPhone: unknown): Promise<CreateAtte
   await saveStore(supabase, store);
 
   if (boundChat) {
-    await sendClientCode(boundChat, code, att);
-    return { ok: true, att, sent: 'direct' };
+    const delivered = await sendClientCode(boundChat, code, att);
+    if (delivered) {
+      const directCode = codeForTg(boundChat, initData, code);
+      return { ok: true, att, sent: 'direct', ...(directCode !== undefined ? { code: directCode } : {}) };
+    }
+    return { ok: true, att, sent: 'link' };
   }
   return { ok: true, att, sent: 'link' };
 }
@@ -182,19 +238,24 @@ export async function confirmClientAttempt(
 
 export type ClientConfirmResult =
   | { ok: true; session: ClientSession }
-  | { ok: false; pending: boolean };
+  | { ok: false; pending: boolean; code?: string };
 
 /**
  * Приложение забирает подтверждённую попытку → сессия (одноразово).
  * pending — попытка ещё жива, но кнопку не нажимали: клиент продолжает ждать.
+ * Если initData подтверждает владельца привязанного чата — отдаём code,
+ * чтобы приложение могло автозаполнить поле и войти без ручного ввода.
  */
-export async function consumeClientConfirm(attId: string): Promise<ClientConfirmResult> {
+export async function consumeClientConfirm(attId: string, initData?: unknown): Promise<ClientConfirmResult> {
   if (!/^att_[a-f0-9]{16}$/.test(attId)) return { ok: false, pending: false };
   const supabase = getSupabase();
   const store = await loadStore(supabase);
   const attempt = store.attempts[attId];
   if (!attempt || attempt.expires < Date.now()) return { ok: false, pending: false };
-  if (!attempt.confirmed) return { ok: false, pending: true };
+  if (!attempt.confirmed) {
+    const pendingCode = codeForTg(attempt.chat_id, initData, attempt.code);
+    return { ok: false, pending: true, ...(pendingCode !== undefined ? { code: pendingCode } : {}) };
+  }
 
   const session: ClientSession = { phone: attempt.phone };
   if (attempt.chat_id) store.bindings[attempt.phone] = attempt.chat_id;
@@ -283,34 +344,41 @@ export function readClientSession(value: string | undefined | null): ClientSessi
 
 export const CLIENT_SESSION_TTL_S = Math.floor(CLIENT_SESSION_TTL_MS / 1000);
 
-/** Код в чат клиента (@Broverse_ru_bot) + кнопка входа в один тап */
-async function sendClientCode(chatId: number, code: string, att?: string) {
+/** Код в чат клиента (@Broverse_ru_bot) + кнопка входа в один тап; true = доставлено */
+async function sendClientCode(chatId: number, code: string, att?: string): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) {
-    console.error('[client-auth] TELEGRAM_BOT_TOKEN not set — code:', code);
-    return;
+    console.error('[client-auth] TELEGRAM_BOT_TOKEN not set');
+    return false;
   }
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text:
-          `🔐 Вход в BroVerse\n\n` +
-          `Нажмите кнопку ниже — приложение откроется само, копировать код не нужно.\n\n` +
-          `Код ${code} (действует 5 минут) — только если вводите вручную. Не сообщайте его никому — сотрудники BroVerse никогда не спрашивают код.`,
-        ...(att
-          ? {
-              reply_markup: {
-                inline_keyboard: [[{ text: '✓ Подтвердить вход', callback_data: `login:${att}` }]],
-              },
-            }
-          : {}),
-      }),
-    });
-    if (!res.ok) console.error('[client-auth] sendMessage:', await res.text());
-  } catch (err) {
-    console.error('[client-auth] sendClientCode failed:', err);
+  const payload = {
+    chat_id: chatId,
+    text:
+      `🔐 Вход в BroVerse\n\n` +
+      `Нажмите кнопку ниже — приложение откроется само, копировать код не нужно.\n\n` +
+      `Код ${code} (действует 5 минут) — только если вводите вручную. Не сообщайте его никому — сотрудники BroVerse никогда не спрашивают код.`,
+    ...(att
+      ? {
+          reply_markup: {
+            inline_keyboard: [[{ text: '✓ Подтвердить вход', callback_data: `login:${att}` }]],
+          },
+        }
+      : {}),
+  };
+  for (let i = 0; i < 2; i++) {
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) return true;
+      console.error('[client-auth] sendMessage HTTP', res.status);
+    } catch (err) {
+      console.error('[client-auth] sendClientCode failed:', err instanceof Error ? err.message : err);
+    }
+    if (i === 0) await new Promise((r) => setTimeout(r, 500));
   }
+  return false;
 }

@@ -9,6 +9,9 @@ import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { useDataUnlocked } from '@/lib/data-lock';
 import { useClientAuth } from '@/lib/use-client-auth';
+import { useClientCabinet } from '@/lib/client-cabinet-context';
+import { formatProfilePhone } from '@/lib/client-profiles';
+import { ShieldCheck } from 'lucide-react';
 
 type ChatMsg = {
   id: string;
@@ -177,9 +180,60 @@ export default function ChatPage() {
     setContractOk(false);
   };
 
+  // Гейт кабинета: в поддержку пишет только зарегистрированный клиент
+  const cab = useClientCabinet();
+
+  // Подставляем номер профиля в поле входа (галку согласия ставит клиент)
+  useEffect(() => {
+    if (cab.registered && cab.session?.phone && !profile) {
+      setPhone(formatProfilePhone(cab.session.phone));
+    }
+  }, [cab.registered, cab.session?.phone, profile]);
+
   // 152-ФЗ: на время разработки вход закрыт заглушкой — данные не собираются
   const dataUnlocked = useDataUnlocked();
   if (DATA_COLLECTION_LOCKED && !dataUnlocked) return <DevStub variant="page" title="Чат временно закрыт" />;
+
+  if (cab.loading) {
+    return (
+      <div className="min-h-screen bg-[#F2F2F7]">
+        <HeaderBar />
+        <div className="flex justify-center py-20"><Loader2 size={24} className="animate-spin text-zinc-400" /></div>
+      </div>
+    );
+  }
+
+  if (!cab.registered) {
+    return (
+      <div className="min-h-screen bg-[#F2F2F7]">
+        <HeaderBar />
+        <main className="max-w-xl mx-auto px-4 pt-6 pb-16">
+          <div className="bg-white rounded-[24px] p-6 shadow-sm text-center">
+            <div className="w-12 h-12 rounded-2xl bg-[#E0F7FA] flex items-center justify-center mb-4 mx-auto">
+              <ShieldCheck size={24} className="text-[#00BCD4]" />
+            </div>
+            <h1 className="text-[22px] font-black text-zinc-900 leading-tight">Чат после регистрации</h1>
+            <p className="text-[14px] text-zinc-500 mt-2 leading-relaxed">
+              Написать в поддержку может только зарегистрированный клиент.
+              Регистрация занимает минуту: вход по коду из Telegram-бота, без пароля.
+            </p>
+            <button
+              type="button"
+              onClick={() => cab.openRegistration()}
+              className="w-full mt-5 px-5 py-3.5 rounded-2xl bg-zinc-900 text-white text-[15px] font-bold active:scale-[0.99] transition-transform"
+            >
+              Пройти регистрацию за 1 минуту
+            </button>
+            <div className="flex justify-center mt-5">
+              <Link href="/" className="flex items-center gap-1.5 text-[13px] font-bold text-zinc-500 hover:text-zinc-700">
+                <Home size={14} /> На главную
+              </Link>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   /* ── Вход по номеру ── */
   if (!profile) {

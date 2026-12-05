@@ -30,8 +30,18 @@ export function useClientAuth() {
   }, []);
 
   /** true = можно отправлять; null = пользователь закрыл шторку */
-  const ensure = useCallback((prefillPhone = ''): Promise<ClientSession | null> => {
-    if (session) return Promise.resolve(session);
+  const ensure = useCallback(async (prefillPhone = ''): Promise<ClientSession | null> => {
+    if (session) return session;
+    // Сессия могла появиться в другой шторке (регистрация в гейте) уже после
+    // нашей загрузки — сверяемся с сервером, прежде чем открывать вход повторно
+    try {
+      const r = await fetch('/api/client-auth', { cache: 'no-store' });
+      const d = await r.json().catch(() => ({ session: null }));
+      if (d.session) {
+        setSession(d.session);
+        return d.session as ClientSession;
+      }
+    } catch { /* офлайн — откроем шторку */ }
     return new Promise((resolve) => setPending({ resolve, prefill: prefillPhone }));
   }, [session]);
 

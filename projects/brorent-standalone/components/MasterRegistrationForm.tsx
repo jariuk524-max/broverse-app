@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { ArrowLeft, Camera, CheckCircle2, Clock, Loader2, Lock, Send } from 'lucide-react';
+import { ArrowLeft, Camera, CheckCircle2, Clock, Loader2, Lock, Send, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
@@ -148,6 +148,13 @@ export default function MasterRegistrationForm() {
   if (submitted) {
     return (
       <div className="min-h-screen bg-[#FFFFFF] px-5 pb-32 pt-2 font-sans">
+        <Link
+          href="/"
+          aria-label="Закрыть"
+          className="fixed right-4 top-4 z-10 p-2 rounded-full bg-white shadow-sm hover:bg-zinc-50 transition-colors"
+        >
+          <X size={18} className="text-zinc-500" />
+        </Link>
         <div className="mx-auto max-w-lg pt-20 text-center">
           <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-[#FF9500]/15">
             <Clock size={40} className="text-[#FF9500]" />

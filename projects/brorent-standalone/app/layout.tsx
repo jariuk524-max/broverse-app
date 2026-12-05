@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from 'next';
+import Script from "next/script";
 import "./globals.css";
 import "leaflet/dist/leaflet.css";
+import ClientCabinetProvider from "@/components/ClientProvider";
+import KeyboardDismiss from "@/components/KeyboardDismiss";
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -35,7 +38,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             `,
           }}
         />
-        {children}
+        <ClientCabinetProvider>
+          {children}
+        </ClientCabinetProvider>
+        <KeyboardDismiss />
+        {/* afterInteractive: beforeInteractive на недоступном telegram.org блокировал гидрацию */}
+        <Script src="https://telegram.org/js/telegram-web-app.js" strategy="afterInteractive" />
       </body>
     </html>
   );
