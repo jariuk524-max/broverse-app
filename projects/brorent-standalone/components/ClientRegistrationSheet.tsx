@@ -3,14 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Loader2, User, X } from 'lucide-react';
 import ClientAuthSheet from '@/components/ClientAuthSheet';
-import ConsentCheckbox from '@/components/ConsentCheckbox';
-import ContractAccept from '@/components/ContractAccept';
+import ConsentBlock from '@/components/ConsentBlock';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { isDataUnlockedNow } from '@/lib/data-lock';
 import { recordContract } from '@/lib/contracts-client';
 import { useClientCabinet } from '@/lib/client-cabinet-context';
 import { formatProfilePhone, type ClientEntityType, type ClientGender, type ClientProfile } from '@/lib/client-profiles';
+import { validateProfileChange, PROFILE_CHANGE_LABEL, type ProfileChangeRequest } from '@/lib/client-profile-changes';
 import { useSheetExpand, SheetHandle } from '@/components/SheetExpand';
 
 const INPUT =
@@ -78,8 +78,28 @@ export function ClientProfileForm({ mode, initial, onDone, onClose }: ProfileFor
   const [contractOk, setContractOk] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  // Запрос на изменение ФИО через службу поддержки (только mode=edit)
+  const [changePanel, setChangePanel] = useState(false);
+  const [reqName, setReqName] = useState('');
+  const [reqLastName, setReqLastName] = useState('');
+  const [reqPatronymic, setReqPatronymic] = useState('');
+  const [reqComment, setReqComment] = useState('');
+  const [reqSending, setReqSending] = useState(false);
+  const [reqError, setReqError] = useState('');
+  const [ownChanges, setOwnChanges] = useState<ProfileChangeRequest[]>([]);
 
   const phone = cab.session?.phone || '';
+
+  // Свои запросы на изменение ФИО — статус в форме редактирования
+  useEffect(() => {
+    if (mode !== 'edit' || !phone) return;
+    fetch('/api/client/profile-change', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.requests)) setOwnChanges(d.requests);
+      })
+      .catch(() => {});
+  }, [mode, phone]);
 
   const handlePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -142,6 +162,54 @@ export function ClientProfileForm({ mode, initial, onDone, onClose }: ProfileFor
     }
   };
 
+  const openChangePanel = () => {
+    setReqName(name);
+    setReqLastName(lastName);
+    setReqPatronymic(patronymic);
+    setReqError('');
+    setChangePanel(true);
+  };
+
+  /** Запрос на изменение ФИО — уходит службе поддержки на одобрение */
+  const submitChange = async () => {
+    if (reqSending) return;
+    setReqError('');
+    const raw: { field: 'name' | 'last_name' | 'patronymic'; to: string }[] = [];
+    if (reqName.trim() !== name.trim()) raw.push({ field: 'name', to: reqName.trim() });
+    if (reqLastName.trim() !== lastName.trim()) raw.push({ field: 'last_name', to: reqLastName.trim() });
+    if (reqPatronymic.trim() !== patronymic.trim()) raw.push({ field: 'patronymic', to: reqPatronymic.trim() });
+    if (raw.length === 0) {
+      setReqError('Ничего не изменилось');
+      return;
+    }
+    const checked = validateProfileChange({ changes: raw, comment: reqComment }, { name, last_name: lastName, patronymic });
+    if (!checked.ok) {
+      setReqError(checked.error);
+      return;
+    }
+    setReqSending(true);
+    try {
+      const r = await fetch('/api/client/profile-change', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({ changes: checked.value.changes, comment: checked.value.comment }),
+      });
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d?.ok) {
+        setReqError(d?.error || 'Не удалось отправить запрос');
+        return;
+      }
+      if (d.request) setOwnChanges((prev) => [d.request, ...prev]);
+      setChangePanel(false);
+      setReqComment('');
+    } catch {
+      setReqError('Сеть недоступна — попробуйте ещё раз');
+    } finally {
+      setReqSending(false);
+    }
+  };
+
   // 152-ФЗ: на время разработки сбор ПДн закрыт заглушкой
   if (DATA_COLLECTION_LOCKED && !isDataUnlockedNow()) {
     return <DevStub variant="card" onClose={onClose} title="Регистрация временно закрыта" />;
@@ -199,15 +267,29 @@ export function ClientProfileForm({ mode, initial, onDone, onClose }: ProfileFor
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handlePhoto} />
           </div>
 
-          {/* ФИО */}
+          {/* ФИО — в режиме правки только через службу поддержки */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-1.5">Имя *</p>
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Имя" maxLength={60} className={INPUT} />
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                readOnly={mode === 'edit'}
+                placeholder="Имя"
+                maxLength={60}
+                className={`${INPUT} ${mode === 'edit' ? 'bg-zinc-100 text-zinc-500' : ''}`}
+              />
             </div>
             <div>
               <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-1.5">Фамилия *</p>
-              <input value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="Фамилия" maxLength={60} className={INPUT} />
+              <input
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                readOnly={mode === 'edit'}
+                placeholder="Фамилия"
+                maxLength={60}
+                className={`${INPUT} ${mode === 'edit' ? 'bg-zinc-100 text-zinc-500' : ''}`}
+              />
             </div>
           </div>
 
@@ -217,11 +299,111 @@ export function ClientProfileForm({ mode, initial, onDone, onClose }: ProfileFor
             <input
               value={patronymic}
               onChange={(e) => setPatronymic(e.target.value)}
+              readOnly={mode === 'edit'}
               placeholder="Иванович (необязательно)"
               maxLength={60}
-              className={INPUT}
+              className={`${INPUT} ${mode === 'edit' ? 'bg-zinc-100 text-zinc-500' : ''}`}
             />
           </div>
+
+          {/* Запрос на изменение ФИО через службу поддержку */}
+          {mode === 'edit' && (
+            <div className="rounded-xl bg-zinc-50 border border-zinc-100 p-3 space-y-2">
+              <p className="text-[11px] leading-snug text-zinc-500">
+                ФИО меняется через службу поддержки — так сохраняется привязка к договорам.
+              </p>
+              {ownChanges.filter((c) => c.status === 'pending').map((c) => (
+                <p key={c.id} className="text-[11px] font-semibold text-orange-600">
+                  Запрос от {new Date(c.requested_at).toLocaleDateString('ru-RU')}:{' '}
+                  {c.changes
+                    .map((ch) => `${PROFILE_CHANGE_LABEL[ch.field]}: «${ch.from || '—'}» → «${ch.to || '—'}»`)
+                    .join('; ')}{' '}
+                  — на рассмотрении
+                </p>
+              ))}
+              {(() => {
+                const decided = ownChanges.find((c) => c.status !== 'pending');
+                if (!decided) return null;
+                const ok = decided.status === 'approved';
+                return (
+                  <p className={`text-[11px] font-semibold ${ok ? 'text-emerald-600' : 'text-rose-500'}`}>
+                    {ok ? 'Одобрено' : 'Отклонено'}{' '}
+                    {decided.decided_at
+                      ? new Date(decided.decided_at).toLocaleDateString('ru-RU')
+                      : ''}{' '}
+                    — {decided.changes
+                      .map((ch) => `${PROFILE_CHANGE_LABEL[ch.field]}: «${ch.from || '—'}» → «${ch.to || '—'}»`)
+                      .join('; ')}
+                    {decided.decision_comment ? ` (${decided.decision_comment})` : ''}
+                  </p>
+                );
+              })()}
+              {ownChanges.filter((c) => c.status === 'pending').length === 0 && !changePanel && (
+                <button
+                  type="button"
+                  onClick={openChangePanel}
+                  className="w-full py-2.5 rounded-xl bg-white border border-zinc-200 text-[13px] font-bold text-zinc-700 hover:bg-zinc-100 active:scale-[0.98] transition-all"
+                >
+                  Запросить изменение ФИО
+                </button>
+              )}
+              {changePanel && (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <input
+                      value={reqName}
+                      onChange={(e) => setReqName(e.target.value)}
+                      placeholder="Новое имя"
+                      maxLength={60}
+                      className={INPUT}
+                    />
+                    <input
+                      value={reqLastName}
+                      onChange={(e) => setReqLastName(e.target.value)}
+                      placeholder="Новая фамилия"
+                      maxLength={60}
+                      className={INPUT}
+                    />
+                  </div>
+                  <input
+                    value={reqPatronymic}
+                    onChange={(e) => setReqPatronymic(e.target.value)}
+                    placeholder="Новое отчество (необязательно)"
+                    maxLength={60}
+                    className={INPUT}
+                  />
+                  <textarea
+                    value={reqComment}
+                    onChange={(e) => setReqComment(e.target.value)}
+                    placeholder="Пояснение для поддержки (необязательно)"
+                    maxLength={300}
+                    rows={2}
+                    className={`${INPUT} py-2.5 resize-none`}
+                  />
+                  {reqError && <p className="text-[11px] font-semibold text-rose-500">{reqError}</p>}
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={submitChange}
+                      disabled={reqSending}
+                      className="flex-1 py-2.5 rounded-xl bg-zinc-900 text-white text-[13px] font-bold disabled:opacity-40 active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
+                    >
+                      {reqSending && <Loader2 size={13} className="animate-spin" />}
+                      Отправить запрос
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChangePanel(false)}
+                      disabled={reqSending}
+                      className="px-4 py-2.5 rounded-xl bg-zinc-100 text-zinc-600 text-[13px] font-bold disabled:opacity-40"
+                    >
+                      Отмена
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Телефон — из сессии */}
           <div>
@@ -285,8 +467,15 @@ export function ClientProfileForm({ mode, initial, onDone, onClose }: ProfileFor
         </div>
 
         <div className="shrink-0 bg-white border-t border-zinc-100 p-4 sm:p-5 space-y-3">
-          <ContractAccept type="client" subjectKey={phone} checked={contractOk} onChange={setContractOk} />
-          <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
+          <ConsentBlock
+            type="client"
+            subjectKey={phone}
+            accepted={pdConsent && contractOk}
+            onChange={(v) => {
+              setPdConsent(v);
+              setContractOk(v);
+            }}
+          />
           <button
             type="button"
             onClick={submit}

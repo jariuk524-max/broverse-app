@@ -3,8 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2, CheckCircle2, Star, Clock, Users, CreditCard, Building2, Smartphone, Wallet, Phone } from 'lucide-react';
 import { getRequestSnapshot, forwardRequestToMaster, agreeRequestRematch, agreeRequestPrice, submitFeedback, feedbackAccess, type OrderFeedback } from '@/lib/requests';
-import ConsentCheckbox from '@/components/ConsentCheckbox';
-import ContractAccept from '@/components/ContractAccept';
+import ConsentBlock from '@/components/ConsentBlock';
 import OrderChat from '@/components/OrderChat';
 import type { MasterAd } from '@/lib/master-ads';
 import { useClientCabinet } from '@/lib/client-cabinet-context';
@@ -369,15 +368,19 @@ export default function MasterOrderStatus({
             {!feedbackGate.ready && <p className="text-[10px] text-zinc-500 text-center mb-2">{feedbackGate.reason}</p>}
             {feedbackGate.ready && (
               <div className="mb-2 space-y-2">
-                {clientPhone && (
-                  <ContractAccept
+                {clientPhone ? (
+                  <ConsentBlock
                     type="client"
                     subjectKey={clientPhone}
-                    checked={contractOk}
-                    onChange={setContractOk}
+                    accepted={pdConsent && contractOk}
+                    onChange={(v) => {
+                      setPdConsent(v);
+                      setContractOk(v);
+                    }}
                   />
+                ) : (
+                  <ConsentBlock mode="pd" accepted={pdConsent} onChange={setPdConsent} />
                 )}
-                <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
               </div>
             )}
             {ratingErr && <p className="text-[10px] text-rose-500 text-center mb-2">{ratingErr}</p>}

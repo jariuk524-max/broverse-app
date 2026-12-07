@@ -4,8 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { X, Send, Loader2, CheckCircle2, ChevronLeft, MapPin, CalendarDays, Package, Phone } from 'lucide-react';
 import { createServiceRequest } from '@/lib/requests';
 import { useCityId } from '@/lib/city';
-import ConsentCheckbox from '@/components/ConsentCheckbox';
-import ContractAccept from '@/components/ContractAccept';
+import ConsentBlock from '@/components/ConsentBlock';
 import { recordContract } from '@/lib/contracts-client';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
@@ -406,13 +405,15 @@ export default function MoveRequestModal({ presetService, onClose }: MoveRequest
             </button>
           ) : (
             <div className="space-y-3">
-              <ContractAccept
+              <ConsentBlock
                 type="client"
                 subjectKey={phone}
-                checked={contractOk}
-                onChange={setContractOk}
+                accepted={pdConsent && contractOk}
+                onChange={(v) => {
+                  setPdConsent(v);
+                  setContractOk(v);
+                }}
               />
-              <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
               <button type="button" onClick={submit} disabled={!stepValid || submitting}
                 className={`w-full py-3.5 rounded-2xl text-white text-sm font-bold disabled:opacity-30 transition-all duration-200 active:scale-[0.98] flex items-center justify-center gap-2 ${TAP}`}
                 style={{ background: BRAND }}>

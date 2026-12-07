@@ -52,6 +52,19 @@ export async function POST(req: NextRequest) {
 
   const now = new Date().toISOString();
   const prev = await loadProfile(session.phone);
+  // ФИО меняется только через одобрение службы поддержки (запрос в профиле)
+  if (prev) {
+    const fioChanged =
+      checked.value.name !== prev.name ||
+      checked.value.last_name !== prev.last_name ||
+      (checked.value.patronymic || '') !== (prev.patronymic || '');
+    if (fioChanged) {
+      return NextResponse.json(
+        { ok: false, error: 'Изменение ФИО — через службу поддержки: отправьте запрос в профиле' },
+        { status: 403 },
+      );
+    }
+  }
   const profile: ClientProfile = {
     phone: session.phone,
     ...checked.value,

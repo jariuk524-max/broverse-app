@@ -3,8 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { CheckCircle2, X, Camera, Send, Loader2 } from 'lucide-react';
 import { createServiceRequest } from '@/lib/requests';
-import ConsentCheckbox from '@/components/ConsentCheckbox';
-import ContractAccept from '@/components/ContractAccept';
+import ConsentBlock from '@/components/ConsentBlock';
 import { recordContract } from '@/lib/contracts-client';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
@@ -262,13 +261,15 @@ export default function RequestModal({
 
         {/* Sticky bottom bar */}
         <div className="shrink-0 bg-white border-t border-zinc-100 p-4 sm:p-5 space-y-3">
-          <ContractAccept
+          <ConsentBlock
             type="client"
             subjectKey={phone}
-            checked={contractOk}
-            onChange={setContractOk}
+            accepted={pdConsent && contractOk}
+            onChange={(v) => {
+              setPdConsent(v);
+              setContractOk(v);
+            }}
           />
-          <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
           <button
             type="button"
             onClick={handleSubmit}

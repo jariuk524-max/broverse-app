@@ -28,6 +28,15 @@ export async function recordContract(
       }),
     });
     const data = await res.json().catch(() => null);
+    // Сигнал открытой в другой вкладке странице договора — закрыть после акцепта
+    if (res.ok) {
+      try {
+        window.localStorage.setItem(
+          'bv_contract_signed',
+          JSON.stringify({ type, at: data?.at || new Date().toISOString() }),
+        );
+      } catch { /* приватный режим */ }
+    }
     return { ok: res.ok, at: data?.at, version: data?.version };
   } catch {
     return { ok: false };

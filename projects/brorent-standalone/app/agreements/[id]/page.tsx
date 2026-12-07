@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ArrowLeft, Home } from 'lucide-react';
+import AgreementClose from '@/components/AgreementClose';
 import { AGREEMENT_LIST, getAgreement, type AgreementId } from '@/lib/agreements';
 
 export const dynamic = 'force-dynamic';
@@ -56,12 +57,13 @@ export default async function AgreementPage({ params }: { params: Promise<{ id: 
         >
           <ArrowLeft size={17} />
         </Link>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-[16px] font-black text-zinc-900 truncate">{agreement.short}</p>
           <p className="text-[12px] text-zinc-500">
             версия {agreement.version} · ред. от {agreement.effective}
           </p>
         </div>
+        <AgreementClose type={agreement.id} />
       </header>
 
       <main className="max-w-2xl mx-auto px-4 pb-16">

@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { X, Send, Loader2, CheckCircle2, Star, Search, MessageSquare } from 'lucide-react';
 import { findRequestsByPhone, submitFeedback, feedbackAccess, type ServiceRequest } from '@/lib/requests';
-import ConsentCheckbox from '@/components/ConsentCheckbox';
-import ContractAccept from '@/components/ContractAccept';
+import ConsentBlock from '@/components/ConsentBlock';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { isDataUnlockedNow } from '@/lib/data-lock';
@@ -206,13 +205,15 @@ export default function FeedbackModal({ onClose, prefillPhone = '' }: FeedbackMo
           </div>
 
           <div className="shrink-0 bg-white border-t border-zinc-100 p-4 sm:p-5 space-y-3">
-            <ContractAccept
+            <ConsentBlock
               type="client"
               subjectKey={phone}
-              checked={contractOk}
-              onChange={setContractOk}
+              accepted={pdConsent && contractOk}
+              onChange={(v) => {
+                setPdConsent(v);
+                setContractOk(v);
+              }}
             />
-            <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
             <button
               type="button"
               onClick={send}
@@ -262,7 +263,7 @@ export default function FeedbackModal({ onClose, prefillPhone = '' }: FeedbackMo
               className={INPUT}
             />
             <div className="mt-2.5">
-              <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
+              <ConsentBlock mode="pd" accepted={pdConsent} onChange={setPdConsent} />
             </div>
             <button
               type="button"

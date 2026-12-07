@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Loader2, MessageCircle, Send, Home, Paperclip } from 'lucide-react';
-import ConsentCheckbox from '@/components/ConsentCheckbox';
-import ContractAccept from '@/components/ContractAccept';
+import ConsentBlock from '@/components/ConsentBlock';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { useDataUnlocked } from '@/lib/data-lock';
@@ -137,7 +136,7 @@ export default function ChatPage() {
     }
     const s = await auth.ensure(phone);
     if (!s) { setBusy(false); return; }
-    setContractOk(false); // статус договора определит ContractAccept по номеру
+    setContractOk(false); // акцепт договора — ручной, блоком ConsentBlock в чате
     setLoading(true);
     await load(phone);
     setLoading(false);
@@ -269,7 +268,7 @@ export default function ChatPage() {
               </div>
               {err && <p className="text-[13px] text-red-500">{err}</p>}
               <div className="pt-1">
-                <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
+                <ConsentBlock mode="pd" accepted={pdConsent} onChange={setPdConsent} />
               </div>
               <button
                 type="submit"
@@ -351,14 +350,17 @@ export default function ChatPage() {
             <div ref={bottomRef} />
           </div>
 
-          <div className="mt-3 pt-3 border-t border-zinc-100">
-            <ContractAccept
-              type={profile.kind === 'master' ? 'master' : 'client'}
-              subjectKey={phone}
-              checked={contractOk}
-              onChange={setContractOk}
-            />
-          </div>
+          {!contractOk && (
+            <div className="mt-3 pt-3 border-t border-zinc-100">
+              <ConsentBlock
+                mode="contract"
+                type={profile.kind === 'master' ? 'master' : 'client'}
+                subjectKey={phone}
+                accepted={contractOk}
+                onChange={setContractOk}
+              />
+            </div>
+          )}
 
           <form onSubmit={send} className="flex gap-2 mt-3">
             <input

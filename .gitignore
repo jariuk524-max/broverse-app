@@ -10,3 +10,9 @@ tsconfig.tsbuildinfo
 .vercel
 .aider*
 .mimocode/
+.specflo/
+.tadal/
+docs/
+supabase/.temp/
+_backup_pre_cards/
+.backup/

@@ -5,8 +5,7 @@ import { ArrowLeft, Camera, CheckCircle2, Clock, Loader2, Lock, Send, X } from '
 import Link from 'next/link';
 import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
-import ConsentCheckbox from '@/components/ConsentCheckbox';
-import ContractAccept from '@/components/ContractAccept';
+import ConsentBlock from '@/components/ConsentBlock';
 import { AGREEMENT_VERSION } from '@/lib/agreements';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
@@ -406,12 +405,15 @@ export default function MasterRegistrationForm() {
             </p>
           )}
 
-          <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
-          <ContractAccept
+          <ConsentBlock
+            mode="full"
             type="master"
             subjectKey={phone}
-            checked={contractOk}
-            onChange={setContractOk}
+            accepted={pdConsent && contractOk}
+            onChange={(v) => {
+              setPdConsent(v);
+              setContractOk(v);
+            }}
           />
 
           <button

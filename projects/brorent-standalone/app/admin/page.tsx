@@ -7,7 +7,7 @@ import {
   LogOut, User, History, Plus, BarChart3, ListTodo, LayoutGrid,
   ChevronUp, ChevronDown, ChevronRight, Send, Search, Square, CheckSquare, X, Paperclip,
   Eye, RefreshCw, KeyRound, Users, GripVertical, Trash2, Camera, ImagePlus, Sparkles, Globe,
-  GraduationCap, Lightbulb, MapPin, TriangleAlert, Scale,
+  GraduationCap, Lightbulb, MapPin, TriangleAlert, Scale, Contact,
 } from 'lucide-react';
 import {
   listServiceRequests, getRequestSnapshot,
@@ -23,6 +23,7 @@ import HintsTab from '@/components/admin/HintsTab';
 import LessonsTab from '@/components/admin/LessonsTab';
 import RegionsTab from '@/components/admin/RegionsTab';
 import ContractsTab from '@/components/admin/ContractsTab';
+import ClientsTab from '@/components/admin/ClientsTab';
 import LawyersTab from '@/components/admin/LawyersTab';
 import ContractStaffGate from '@/components/admin/ContractStaffGate';
 import OrdersMap from '@/components/admin/OrdersMap';
@@ -40,7 +41,7 @@ type Session = {
   avatar_url?: string | null;
 };
 
-type TabId = 'overview' | 'orders' | 'map' | 'chat' | 'tasks' | 'promos' | 'finance' | 'masters' | 'feedback' | 'catalog' | 'mirror' | 'hints' | 'lessons' | 'regions' | 'audit' | 'team' | 'links' | 'contracts' | 'lawyers';
+type TabId = 'overview' | 'orders' | 'map' | 'chat' | 'tasks' | 'promos' | 'finance' | 'masters' | 'feedback' | 'catalog' | 'mirror' | 'hints' | 'lessons' | 'regions' | 'audit' | 'team' | 'links' | 'contracts' | 'clients' | 'lawyers';
 
 const TABS: { id: TabId; label: string; role: string | null }[] = [
   { id: 'overview', label: 'Обзор', role: null },
@@ -61,11 +62,12 @@ const TABS: { id: TabId; label: string; role: string | null }[] = [
   { id: 'team', label: 'Команда', role: 'team' },
   { id: 'links', label: 'Ссылки', role: 'team' },
   { id: 'contracts', label: 'Договоры', role: 'team' },
+  { id: 'clients', label: 'Профиль клиентов', role: 'team' },
   { id: 'lawyers', label: 'Юристы', role: 'team' },
 ];
 
 /** Руководящие разделы — только в кабинете руководителя (/chief) */
-const CHIEF_ONLY: TabId[] = ['team', 'audit', 'links', 'hints', 'lessons', 'regions', 'map', 'contracts', 'lawyers'];
+const CHIEF_ONLY: TabId[] = ['team', 'audit', 'links', 'hints', 'lessons', 'regions', 'map', 'contracts', 'clients', 'lawyers'];
 
 /** Доступ в кабинет руководителя: сам руководитель (admin) или кому он поделился (роль chief) */
 const hasChiefAccess = (s: { login: string; roles: string[] }): boolean =>
@@ -75,7 +77,7 @@ const hasChiefAccess = (s: { login: string; roles: string[] }): boolean =>
 const TAB_GROUPS: { label: string; ids: TabId[] }[] = [
   { label: 'Работа', ids: ['orders', 'map', 'chat', 'tasks', 'promos', 'finance'] },
   { label: 'Контент', ids: ['catalog', 'mirror', 'masters', 'feedback', 'hints', 'lessons'] },
-  { label: 'Управление', ids: ['regions', 'team', 'audit', 'links', 'contracts', 'lawyers'] },
+  { label: 'Управление', ids: ['regions', 'team', 'audit', 'links', 'contracts', 'clients', 'lawyers'] },
 ];
 
 /** Короткое описание каждого раздела — показывается под навигацией */
@@ -98,6 +100,7 @@ const TAB_DESC: Record<TabId, string> = {
   team: 'Кабинеты сотрудников: доступы, роли, пароли, чаты',
   links: 'Ссылки на проект без заглушки — вход по коду 0021',
   contracts: 'Договоры Оператора и реестр подписей (доказательная база)',
+  clients: 'Профили клиентов: договоры, переписка для споров и изменения ФИО через поддержку',
   lawyers: 'Три договора Оператора: чтение и копирование каждого по отдельности',
 };
 
@@ -704,7 +707,7 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
               setTab('chat');
             }}
           />
-        ) : tab === 'overview' ? (chief ? <OverviewTab session={session} onOpenTab={setTab} /> : <MyCabinetTab session={session} onOpenTab={setTab} onAskLocked={setLockedTab} onEditProfile={() => setShowProfile(true)} onOpenSupport={() => setSupportOpen(true)} chief={chief} />        ) : tab === 'orders' ? <OrdersTab session={session} /> : tab === 'map' ? <OrdersMap chief={chief} /> : tab === 'chat' ? <ChatTab session={session} /> : tab === 'tasks' ? <TasksTab /> : tab === 'promos' ? <PromosTab /> : tab === 'finance' ? <FinanceTab /> : tab === 'masters' ? <MastersTab /> : tab === 'feedback' ? <FeedbackTab /> : tab === 'catalog' ? <CatalogTab /> : tab === 'mirror' ? <MirrorTab /> : tab === 'hints' ? <HintsTab /> : tab === 'lessons' ? <LessonsTab /> : tab === 'regions' ? <RegionsTab /> : tab === 'team' ? <TeamTab session={session} /> : tab === 'links' ? <LinksTab /> : tab === 'contracts' ? <ContractsTab /> : tab === 'lawyers' ? <LawyersTab /> : <AuditTab />}
+        ) : tab === 'overview' ? (chief ? <OverviewTab session={session} onOpenTab={setTab} /> : <MyCabinetTab session={session} onOpenTab={setTab} onAskLocked={setLockedTab} onEditProfile={() => setShowProfile(true)} onOpenSupport={() => setSupportOpen(true)} chief={chief} />        ) : tab === 'orders' ? <OrdersTab session={session} /> : tab === 'map' ? <OrdersMap chief={chief} /> : tab === 'chat' ? <ChatTab session={session} /> : tab === 'tasks' ? <TasksTab /> : tab === 'promos' ? <PromosTab /> : tab === 'finance' ? <FinanceTab /> : tab === 'masters' ? <MastersTab /> : tab === 'feedback' ? <FeedbackTab /> : tab === 'catalog' ? <CatalogTab /> : tab === 'mirror' ? <MirrorTab /> : tab === 'hints' ? <HintsTab /> : tab === 'lessons' ? <LessonsTab /> : tab === 'regions' ? <RegionsTab /> : tab === 'team' ? <TeamTab session={session} /> : tab === 'links' ? <LinksTab /> : tab === 'contracts' ? <ContractsTab /> : tab === 'clients' ? <ClientsTab /> : tab === 'lawyers' ? <LawyersTab /> : <AuditTab />}
       </main>
 
       <SupportChat open={supportOpen} onClose={() => setSupportOpen(false)} session={session} />
@@ -1848,7 +1851,7 @@ const TAB_ICONS: Record<TabId, React.ComponentType<{ size?: number; className?: 
   finance: History, masters: Star, feedback: Star, catalog: ImageIcon,
   mirror: LayoutGrid, hints: Lightbulb, lessons: GraduationCap, regions: MapPin,
   audit: History, team: Users, links: Globe,
-  contracts: ShieldCheck, lawyers: Scale,
+  contracts: ShieldCheck, clients: Contact, lawyers: Scale,
 };
 
 function MyCabinetTab({ session, onOpenTab, onAskLocked, onEditProfile, onOpenSupport, chief = false }: {

@@ -7,8 +7,7 @@ import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
 import MasterOrderStatus from '@/components/MasterOrderStatus';
 import { saveOrder } from '@/components/Header';
-import ConsentCheckbox from '@/components/ConsentCheckbox';
-import ContractAccept from '@/components/ContractAccept';
+import ConsentBlock from '@/components/ConsentBlock';
 import { recordContract } from '@/lib/contracts-client';
 import DevStub from '@/components/DevStub';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
@@ -859,13 +858,14 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
           ) : (
             <>
               <div className="pb-1">
-                <ConsentCheckbox checked={pdConsent} onChange={setPdConsent} />
-                <ContractAccept
+                <ConsentBlock
                   type="client"
                   subjectKey={phone}
-                  checked={contractOk}
-                  onChange={setContractOk}
-                  className="mt-2"
+                  accepted={pdConsent && contractOk}
+                  onChange={(v) => {
+                    setPdConsent(v);
+                    setContractOk(v);
+                  }}
                 />
               </div>
               <button type="button" onClick={handleSubmit} disabled={!canSubmit || submitting}

@@ -56,6 +56,11 @@ export function formatProfilePhone(phone: string): string {
 
 const NAME_RE = /^[\p{L}][\p{L}\s'-]{1,59}$/u;
 
+/** Имя/фамилия/отчество: 2–60 символов, буквы, пробелы, дефис, апостроф */
+export function isValidPersonName(v: string): boolean {
+  return NAME_RE.test(String(v || '').trim().replace(/\s+/g, ' '));
+}
+
 export type ProfileInput = {
   name: unknown;
   last_name: unknown;
