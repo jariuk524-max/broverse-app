@@ -461,3 +461,22 @@ export function orderPayPrice(o: ServiceRequest): number | null {
   const n = Number(String(raw).replace(/[^\d.]/g, ''));
   return Number.isFinite(n) && n > 0 ? n : null;
 }
+
+/** Анкета мастера — служебная заявка (модерация в «Мастера», не клиентский заказ) */
+export function isMasterAnketa(o: ServiceRequest): boolean {
+  return o.service_name === 'Анкета мастера' || o.metadata?.domain === 'master';
+}
+
+/** Служебная заявка «уведомить о запуске города» */
+export function isRegionNotify(o: ServiceRequest): boolean {
+  return o.service_name === 'Заявка на запуск города' || !!o.metadata?.region_notify;
+}
+
+/**
+ * Настоящий клиентский заказ: без анкет мастеров и служебных заявок.
+ * Единый фильтр для карт, списка заявок, обзора, финансов и CSV —
+ * чтобы счётчики и выгрузки нигде не смешивали заказы с анкетами.
+ */
+export function isRealOrder(o: ServiceRequest): boolean {
+  return !isMasterAnketa(o) && !isRegionNotify(o);
+}

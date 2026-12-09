@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { ArrowLeft, Camera, CheckCircle2, Clock, Loader2, Lock, Send, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRegions } from '@/lib/use-regions';
@@ -55,13 +55,19 @@ export default function MasterRegistrationForm() {
   const [gender, setGender] = useState<'male' | 'female' | ''>('');
   const [city, setCity] = useState('');
   const { regions } = useRegions();
-  // Город по умолчанию — общий выбор клиента (виджет на главной)
+  // Город по умолчанию — общий выбор клиента (виджет на главной).
+  // Синхронизация из savedCity/справочника — adjust-state в рендере:
+  // ключ учитывает и очистку поля города (как прежний эффект с deps [city]).
   const [savedCity, writeSavedCity] = useCityId();
-  useEffect(() => {
-    if (city) return;
-    const r = regions.find((x) => x.id === savedCity);
-    if (r) setCity(r.name);
-  }, [savedCity, regions, city]);
+  const [prevCitySync, setPrevCitySync] = useState<string | null>(null);
+  const citySyncKey = `${savedCity}|${regions.length}|${city ? '1' : '0'}`;
+  if (citySyncKey !== prevCitySync) {
+    setPrevCitySync(citySyncKey);
+    if (!city) {
+      const r = regions.find((x) => x.id === savedCity);
+      if (r) setCity(r.name);
+    }
+  }
   const [about, setAbout] = useState('');
   const [pdConsent, setPdConsent] = useState(false);
   const [contractOk, setContractOk] = useState(false);
@@ -142,7 +148,16 @@ export default function MasterRegistrationForm() {
 
   // 152-ФЗ: на время разработки вход закрыт заглушкой — данные не собираются
   const dataUnlocked = useDataUnlocked();
-  if (DATA_COLLECTION_LOCKED && !dataUnlocked) return <DevStub variant="page" title="Регистрация мастеров временно закрыта" />;
+  if (DATA_COLLECTION_LOCKED && !dataUnlocked) {
+    return (
+      <DevStub
+        variant="page"
+        title="Регистрация мастеров откроется при запуске"
+        hint="Анкету пока заполнить нельзя — а кабинет мастера уже работает: вход по телефону, карта заказов и профиль."
+        cta={{ href: cabinetUrl, label: 'Кабинет мастера' }}
+      />
+    );
+  }
 
   if (submitted) {
     return (

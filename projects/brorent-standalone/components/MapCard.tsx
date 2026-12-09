@@ -90,8 +90,8 @@ const PROMO_POPUPS = [
 
 function MapCardInner({ onClose }: { onClose: () => void }) {
   const mapRef = useRef<HTMLDivElement>(null);
-  const mapInstance = useRef<any>(null);
-  const markersRef = useRef<any[]>([]);
+  const mapInstance = useRef<import('leaflet').Map | null>(null);
+  const markersRef = useRef<import('leaflet').Marker[]>([]);
   const [activePopup, setActivePopup] = useState(0);
 
   useEffect(() => {

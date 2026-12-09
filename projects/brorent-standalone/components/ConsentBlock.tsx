@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { Loader2 } from 'lucide-react';
 import { AGREEMENTS, agreementPath, AGREEMENT_VERSION, type AgreementId } from '@/lib/agreements';
@@ -35,10 +35,13 @@ export default function ConsentBlock({
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // Согласие сброшено родителем (новая форма / смена телефона) — галка заново не отмечена
-  useEffect(() => {
+  // Согласие сброшено родителем (новая форма / смена телефона) — галка заново не отмечена.
+  // Синхронизация в рендере (adjust-state), без каскада из эффекта.
+  const [prevAccepted, setPrevAccepted] = useState<boolean | null>(null);
+  if (accepted !== prevAccepted) {
+    setPrevAccepted(accepted);
     if (!accepted) setChecked(false);
-  }, [accepted]);
+  }
 
   if (accepted) return null;
 

@@ -57,24 +57,27 @@ function lerpAngle(a: number, b: number, t: number): number {
 
 const HOUR_MS = 3600000;
 
+/** Стартовые позиции машин — константа, чтобы не считать в эффекте и не трогать state в рендере */
+const INITIAL_CARS: Car[] = [
+  { id: 0, color: '#34A853', darkColor: '#2D9249', x: -5, y: ROAD_H[1], angle: 0, speed: 0.0003, paused: false, pauseUntil: 0, visible: true, opacity: 1 },
+  { id: 1, color: '#4285F4', darkColor: '#3367D6', x: 105, y: ROAD_H[3], angle: 180, speed: 0.00025, paused: false, pauseUntil: 0, visible: true, opacity: 1 },
+  { id: 2, color: '#FBBC05', darkColor: '#E6A800', x: ROAD_V[0], y: -5, angle: 90, speed: 0.00035, paused: false, pauseUntil: 0, visible: true, opacity: 1 },
+  { id: 3, color: '#EA4335', darkColor: '#C5221F', x: 40, y: 45, angle: 0, speed: 0, paused: true, pauseUntil: 60000, visible: true, opacity: 1 },
+  { id: 4, color: '#00BCD4', darkColor: '#00838F', x: 65, y: 75, angle: 0, speed: 0, paused: true, pauseUntil: 120000, visible: true, opacity: 1 },
+];
+
 export default function InteractiveMap() {
-  const [cars, setCars] = useState<Car[]>([]);
-  const startTimeRef = useRef(Date.now());
+  const [cars, setCars] = useState<Car[]>(INITIAL_CARS);
+  const startTimeRef = useRef<number>(0);
   const frameRef = useRef<number>(0);
 
   useEffect(() => {
+    // Момент старта анимации фиксируем в эффекте, а не impure Date.now() в рендере
+    startTimeRef.current = Date.now();
     const waypoints = getWaypoints();
-    const initialCars: Car[] = [
-      { id: 0, color: '#34A853', darkColor: '#2D9249', x: -5, y: ROAD_H[1], angle: 0, speed: 0.0003, paused: false, pauseUntil: 0, visible: true, opacity: 1 },
-      { id: 1, color: '#4285F4', darkColor: '#3367D6', x: 105, y: ROAD_H[3], angle: 180, speed: 0.00025, paused: false, pauseUntil: 0, visible: true, opacity: 1 },
-      { id: 2, color: '#FBBC05', darkColor: '#E6A800', x: ROAD_V[0], y: -5, angle: 90, speed: 0.00035, paused: false, pauseUntil: 0, visible: true, opacity: 1 },
-      { id: 3, color: '#EA4335', darkColor: '#C5221F', x: 40, y: 45, angle: 0, speed: 0, paused: true, pauseUntil: 60000, visible: true, opacity: 1 },
-      { id: 4, color: '#00BCD4', darkColor: '#00838F', x: 65, y: 75, angle: 0, speed: 0, paused: true, pauseUntil: 120000, visible: true, opacity: 1 },
-    ];
-    setCars(initialCars);
 
-    let wpIndex = [0, 0, 0, 0, 0];
-    let pauseTimers = [0, 0, 0, 180000, 300000];
+    const wpIndex = [0, 0, 0, 0, 0];
+    const pauseTimers = [0, 0, 0, 180000, 300000];
     let lastTime = performance.now();
 
     const animate = (now: number) => {
@@ -85,7 +88,7 @@ export default function InteractiveMap() {
       setCars(prev => prev.map((car, i) => {
         const wps = waypoints[i % waypoints.length];
         if (!wps) return car;
-        let { x, y, angle, paused, pauseUntil } = car;
+        const { x, y, angle, paused, pauseUntil } = car;
         const currentWp = wpIndex[i] || 0;
         const nextWp = currentWp + 1;
 

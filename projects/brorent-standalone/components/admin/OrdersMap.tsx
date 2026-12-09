@@ -6,7 +6,7 @@ import {
   AlertTriangle, CheckCircle2, Radio, X, Copy, Check,
 } from 'lucide-react';
 import {
-  listServiceRequests, orderPayPrice,
+  isRealOrder, listServiceRequests, orderPayPrice,
   type RequestStatus, type ServiceRequest,
 } from '@/lib/requests';
 import {
@@ -137,14 +137,6 @@ function esc(value: string): string {
   });
 }
 
-function isRealOrder(order: ServiceRequest): boolean {
-  if (order.service_name === 'Анкета мастера') return false;
-  if (order.service_name === 'Заявка на запуск города') return false;
-  if (order.metadata?.region_notify) return false;
-  if (order.metadata?.domain === 'master') return false;
-  return true;
-}
-
 /** Координата из БД/метаданных: null, пустая строка и мусор → null (а не 0) */
 function coord(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
@@ -271,7 +263,7 @@ export default function OrdersMap({ chief = false }: { chief?: boolean }) {
   }, []);
 
   useEffect(() => {
-    void load(true);
+    queueMicrotask(() => load(true));
     const id = setInterval(() => { if (!document.hidden) void load(false); }, 20_000);
     return () => clearInterval(id);
   }, [load]);
@@ -887,11 +879,19 @@ function MasterCard({
     return () => window.clearTimeout(t);
   }, [copied]);
 
+  // Часы карточки: «В работе 12:34» должны идти — тикаем раз в 15 секунд,
+  // impure Date.now() в рендере запрещён (правило purity)
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 15000);
+    return () => window.clearInterval(t);
+  }, []);
+
   const name = presence?.name || ad?.master_name || 'Мастер';
   const phone = (ad?.phone || phoneFallback || '').trim();
   const photo = ad?.photos?.[0] || '';
   const online = presence?.status === 'on';
-  const timing = order ? timingFor(order, Date.now()) : null;
+  const timing = order ? timingFor(order, now) : null;
 
   const copyPhone = () => {
     if (!phone) return;
@@ -949,7 +949,7 @@ function MasterCard({
         <div className="mt-2 flex items-center justify-between text-[10.5px]">
           <span className="flex items-center gap-1 text-zinc-500"><Timer size={11} /> В работе</span>
           <span className={`font-bold ${timing.isLate ? 'text-red-600' : 'text-zinc-800'}`}>
-            {formatDuration(timing.workMs ?? Date.now() - timing.acceptedAt)}
+            {formatDuration(timing.workMs ?? now - timing.acceptedAt)}
             {timing.isLate ? ' · опоздание' : ''}
           </span>
         </div>

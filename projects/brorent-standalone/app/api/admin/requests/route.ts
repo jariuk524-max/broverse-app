@@ -37,7 +37,9 @@ export async function PATCH(req: Request) {
   const id = String(body.id || '');
   const status = String(body.status || '');
   const comment = body.comment ? String(body.comment).slice(0, 500) : '';
-  if (!id || !ALLOWED.includes(status)) {
+  // Отметка «отзыв решён» — без смены статуса заявки
+  const feedbackResolved = body.feedback_resolved === true || body.feedback_resolved === false ? Boolean(body.feedback_resolved) : null;
+  if (!id || (status && !ALLOWED.includes(status)) || (!status && feedbackResolved === null)) {
     return NextResponse.json({ error: 'Некорректный запрос' }, { status: 400 });
   }
 
@@ -45,21 +47,26 @@ export async function PATCH(req: Request) {
   const { data: before } = await db.from('orders').select('status, service_name, metadata, client_phone').eq('id', id).single();
   if (!before) return NextResponse.json({ error: 'Заявка не найдена' }, { status: 404 });
 
-  const { error } = await db.from('orders').update({ status }).eq('id', id);
-  if (error) return NextResponse.json({ error: 'Supabase error' }, { status: 500 });
-
-  // Причина отклонения — в metadata заявки (видна админу и мастеру)
+  // Один update: статус + причина отклонения (без гонки двух запросов)
+  const metaBefore = (before.metadata || {}) as Record<string, unknown>;
+  const patch: Record<string, unknown> = {};
+  if (status) patch.status = status;
   if (comment && section === 'orders' && status === 'rejected') {
-    await db
-      .from('orders')
-      .update({ metadata: { ...(before.metadata || {}), decline_reason: comment } })
-      .eq('id', id);
+    patch.metadata = { ...metaBefore, decline_reason: comment };
+  }
+  if (feedbackResolved !== null) {
+    const fb = (metaBefore.feedback || {}) as Record<string, unknown>;
+    patch.metadata = { ...(patch.metadata as Record<string, unknown> || metaBefore), feedback: { ...fb, resolved: feedbackResolved } };
+  }
+  if (Object.keys(patch).length > 0) {
+    const { error } = await db.from('orders').update(patch).eq('id', id);
+    if (error) return NextResponse.json({ error: 'Supabase error' }, { status: 500 });
   }
 
   // Анкета мастера: одобрение/отклонение синхронизируем с кабинетом мастеров
   // (таблица master_profiles — иначе у мастера висит pending и карта заказов закрыта)
   const isMasterAnket = before.service_name === 'Анкета мастера' || (before.metadata as Record<string, unknown>)?.domain === 'master';
-  if (isMasterAnket && (status === 'approved' || status === 'rejected') && before.client_phone) {
+  if (isMasterAnket && status && (status === 'approved' || status === 'rejected') && before.client_phone) {
     const digits = String(before.client_phone).replace(/\D/g, '').slice(-10);
     if (digits.length >= 10) {
       const { data: profRows } = await db
@@ -79,11 +86,15 @@ export async function PATCH(req: Request) {
   await writeAudit({
     actor_login: res.admin.login,
     actor_name: res.admin.display_name,
-    action: 'order_status',
+    action: feedbackResolved !== null ? 'feedback_resolve' : 'order_status',
     entity_type: section,
     entity_id: id,
     entity_label: before.service_name || id,
-    details: { from: before.status, to: status, ...(comment ? { comment } : {}) },
+    details: {
+      ...(status ? { from: before.status, to: status } : {}),
+      ...(feedbackResolved !== null ? { feedback_resolved: feedbackResolved } : {}),
+      ...(comment ? { comment } : {}),
+    },
   });
 
   return NextResponse.json({ ok: true });

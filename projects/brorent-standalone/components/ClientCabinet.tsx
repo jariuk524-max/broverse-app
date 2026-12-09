@@ -3,26 +3,27 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  ChevronDown, Clock, Loader2, MapPin, MessageCircle, Pencil,
+  ChevronRight, Clock, Loader2, MessageCircle, Pencil,
   ShieldCheck, Star, User, X,
 } from 'lucide-react';
 import FeedbackModal from '@/components/FeedbackModal';
-import MasterOrderStatus from '@/components/MasterOrderStatus';
+import ClientOrderSheet from '@/components/ClientOrderSheet';
 import { ClientProfileForm } from '@/components/ClientRegistrationSheet';
 import { useClientCabinet } from '@/lib/client-cabinet-context';
 import { formatProfilePhone, formatProfileFullName, type ClientOrder } from '@/lib/client-profiles';
-import { feedbackAccess, STATUS_COLOR, STATUS_LABEL } from '@/lib/requests';
+import { STATUS_COLOR, STATUS_LABEL } from '@/lib/requests';
 
-type Tab = 'orders' | 'reviews' | 'chat' | 'profile';
+type Tab = 'orders' | 'history' | 'support' | 'profile';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'orders', label: 'Заявки' },
-  { id: 'reviews', label: 'Отзывы' },
-  { id: 'chat', label: 'Чат' },
+  { id: 'history', label: 'История' },
+  { id: 'support', label: 'Поддержка' },
   { id: 'profile', label: 'Профиль' },
 ];
 
-const ACTIVE_STATUSES = new Set(['new', 'review', 'approved', 'accepted']);
+/** Активные заявки — живут во вкладке «Заявки», остальное уходит в «Историю» */
+const ACTIVE_STATUSES = new Set(['new', 'review', 'approved', 'accepted', 'awaiting_payment']);
 
 function fmtDate(iso: string): string {
   try {
@@ -32,71 +33,42 @@ function fmtDate(iso: string): string {
   }
 }
 
-function OrderRow({ o, open, onToggle, children }: {
-  o: ClientOrder;
-  open: boolean;
-  onToggle: () => void;
-  children?: React.ReactNode;
-}) {
+/** Компактная карточка заявки — тап открывает шторку «Как отправлена мастеру» */
+function OrderCard({ o, onOpen }: { o: ClientOrder; onOpen: () => void }) {
   return (
-    <div className="rounded-2xl bg-zinc-50 overflow-hidden">
-      <button type="button" onClick={onToggle} className="w-full flex items-center gap-3 p-3.5 text-left hover:bg-zinc-100 transition-colors">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${STATUS_COLOR[o.status]}`}>
-              {STATUS_LABEL[o.status]}
-            </span>
-            <span className="text-[10px] text-zinc-400">{fmtDate(o.created_at)}</span>
-          </div>
-          <p className="text-[13px] font-bold text-zinc-900 truncate">{o.service_name}</p>
+    <button
+      type="button"
+      onClick={onOpen}
+      className="w-full rounded-2xl bg-zinc-50 p-3.5 flex items-center gap-3 text-left hover:bg-zinc-100 transition-colors"
+    >
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 mb-1">
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${STATUS_COLOR[o.status]}`}>
+            {STATUS_LABEL[o.status]}
+          </span>
+          <span className="text-[10px] text-zinc-400">{fmtDate(o.created_at)}</span>
+        </div>
+        <p className="text-[13px] font-bold text-zinc-900 truncate">{o.service_name}</p>
+        <div className="flex items-center gap-2 mt-0.5">
           {o.price !== null && (
-            <p className="text-[12px] font-black text-zinc-700 mt-0.5">{o.price.toLocaleString('ru-RU')} ₽</p>
+            <p className="text-[12px] font-black text-zinc-700">{o.price.toLocaleString('ru-RU')} ₽</p>
+          )}
+          {o.feedback && (
+            <span className="flex items-center gap-0.5 text-[10px] font-bold text-amber-500">
+              <Star size={10} className="fill-amber-400 text-amber-400" /> {o.feedback.rating}
+            </span>
           )}
         </div>
-        <ChevronDown size={16} className={`text-zinc-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-      {open && (
-        <div className="px-3.5 pb-3.5 pt-0 space-y-2 border-t border-zinc-100 mt-0">
-          <div className="pt-3 space-y-1.5">
-            {o.address && (
-              <p className="flex items-start gap-1.5 text-[12px] text-zinc-600">
-                <MapPin size={13} className="text-zinc-400 shrink-0 mt-0.5" /> {o.address}
-              </p>
-            )}
-            {(o.visit_date || o.visit_time) && (
-              <p className="flex items-center gap-1.5 text-[12px] text-zinc-600">
-                <Clock size={13} className="text-zinc-400 shrink-0" />
-                {[o.visit_date, o.visit_time].filter(Boolean).join(' · ')}
-              </p>
-            )}
-            {o.master_name && (
-              <p className="text-[12px] text-zinc-600">Мастер: {o.master_name}</p>
-            )}
-            {o.decline_reason && (
-              <p className="text-[12px] text-rose-500 font-semibold">{o.decline_reason}</p>
-            )}
-            {o.status === 'completed' && !o.feedback && (
-              <p className="text-[12px] text-zinc-500">Отзыв ещё не оставлен</p>
-            )}
-            {o.feedback && (
-              <div className="flex items-center gap-1.5">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <Star key={n} size={13} className={n <= (o.feedback!.rating || 0) ? 'text-amber-400 fill-amber-400' : 'text-zinc-300'} />
-                ))}
-                <span className="text-[11px] text-zinc-500 ml-1">{o.feedback.resolved ? 'вопрос решён' : 'вопрос не решён'}</span>
-              </div>
-            )}
-          </div>
-          {children}
-        </div>
-      )}
-    </div>
+      </div>
+      <ChevronRight size={16} className="text-zinc-300 shrink-0" />
+    </button>
   );
 }
 
 /**
- * Кабинет клиента (шторка из шапки): заявки со статусами и количеством,
- * отзывы, чат поддержки, профиль. Гость видит предложение зарегистрироваться.
+ * Кабинет клиента (шторка из шапки): актуальные заявки, история (все прошлые
+ * заявки + переписки + отзывы), поддержка, профиль. Гость видит предложение
+ * зарегистрироваться. Тап по заявке → шторка «Как отправлена мастеру».
  */
 export default function ClientCabinet({ onClose, onCreateOrder }: {
   onClose: () => void;
@@ -104,8 +76,7 @@ export default function ClientCabinet({ onClose, onCreateOrder }: {
 }) {
   const cab = useClientCabinet();
   const [tab, setTab] = useState<Tab>('orders');
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const [statusId, setStatusId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<ClientOrder | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
   const [editing, setEditing] = useState(false);
   const { refreshOrders } = cab;
@@ -115,6 +86,8 @@ export default function ClientCabinet({ onClose, onCreateOrder }: {
   }, [refreshOrders]);
 
   const orders = cab.orders;
+  const activeOrders = orders ? orders.filter((o) => ACTIVE_STATUSES.has(o.status)) : null;
+  const historyOrders = orders ? orders.filter((o) => !ACTIVE_STATUSES.has(o.status)) : null;
   const stats = orders
     ? {
         total: orders.length,
@@ -143,8 +116,8 @@ export default function ClientCabinet({ onClose, onCreateOrder }: {
             <h4 className="text-[17px] font-black text-zinc-900 mb-2">Всё об одном месте</h4>
             <ul className="text-[13px] text-zinc-600 text-left space-y-2 mb-6 max-w-[280px] mx-auto">
               <li>· Заявки и их статусы в реальном времени</li>
-              <li>· История заказов и отзывы</li>
-              <li>· Чат с поддержкой</li>
+              <li>· История заявок, переписки и отзывы</li>
+              <li>· Поддержка</li>
               <li>· Профиль: фото, ФИО, контакты</li>
             </ul>
             <button
@@ -196,7 +169,7 @@ export default function ClientCabinet({ onClose, onCreateOrder }: {
             <button
               key={t.id}
               type="button"
-              onClick={() => { setTab(t.id); setStatusId(null); }}
+              onClick={() => { setTab(t.id); setDetail(null); }}
               className={`flex-1 py-2.5 text-[12.5px] font-bold border-b-2 transition-colors ${
                 tab === t.id ? 'border-zinc-900 text-zinc-900' : 'border-transparent text-zinc-400 hover:text-zinc-600'
               }`}
@@ -212,15 +185,16 @@ export default function ClientCabinet({ onClose, onCreateOrder }: {
             <div className="flex justify-center py-14"><Loader2 size={22} className="animate-spin text-zinc-400" /></div>
           )}
 
+          {/* ── Заявки: только актуальные ── */}
           {!cab.loading && tab === 'orders' && (
             <>
               {stats && stats.total > 0 && (
                 <div className="grid grid-cols-4 gap-1.5">
                   {[
-                    { n: stats.total, l: 'Всего' },
-                    { n: stats.active, l: 'В работе' },
+                    { n: stats.active, l: 'Активных' },
                     { n: stats.topay, l: 'К оплате' },
                     { n: stats.done, l: 'Готово' },
+                    { n: stats.total, l: 'Всего' },
                   ].map((s) => (
                     <div key={s.l} className="rounded-xl bg-zinc-50 p-2 text-center">
                       <p className="text-[15px] font-black text-zinc-900">{s.n}</p>
@@ -248,100 +222,63 @@ export default function ClientCabinet({ onClose, onCreateOrder }: {
                   )}
                 </div>
               )}
-              {orders && orders.map((o) => (
-                <OrderRow
-                  key={o.id}
-                  o={o}
-                  open={expanded === o.id}
-                  onToggle={() => { setExpanded(expanded === o.id ? null : o.id); if (expanded === o.id) setStatusId(null); }}
-                >
-                  {o.master_id && expanded === o.id && statusId !== o.id && (
+              {orders && orders.length > 0 && activeOrders && activeOrders.length === 0 && (
+                <div className="text-center py-10">
+                  <Clock size={36} className="text-zinc-200 mx-auto mb-3" />
+                  <p className="text-[13px] font-bold text-zinc-500">Нет активных заявок</p>
+                  <p className="text-[11px] text-zinc-400 mt-1 mb-4">Прошлые заказы — в разделе «История»</p>
+                  <div className="space-y-2 max-w-[240px] mx-auto">
+                    {onCreateOrder && (
+                      <button
+                        type="button"
+                        onClick={onCreateOrder}
+                        className="w-full px-5 py-2.5 rounded-full bg-zinc-900 text-white text-[13px] font-bold hover:bg-zinc-800 active:scale-95 transition-all"
+                      >
+                        Создать заказ
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setStatusId(o.id)}
-                      className="w-full py-2.5 rounded-xl bg-zinc-900 text-white text-[12px] font-bold hover:bg-zinc-800 transition-colors"
+                      onClick={() => setTab('history')}
+                      className="w-full px-5 py-2.5 rounded-full bg-zinc-100 text-zinc-700 text-[13px] font-bold hover:bg-zinc-200 active:scale-95 transition-all"
                     >
-                      Открыть статус заявки
+                      Открыть историю
                     </button>
-                  )}
-                  {statusId === o.id && (
-                    <div className="pt-1">
-                      <MasterOrderStatus
-                        orderId={o.id}
-                        masterId={o.master_id || 'master-1'}
-                        masterName={o.master_name || ''}
-                        serviceName={o.service_name}
-                        clientPhone={cab.profile?.phone}
-                        onClose={() => setStatusId(null)}
-                      />
-                    </div>
-                  )}
-                </OrderRow>
+                  </div>
+                </div>
+              )}
+              {activeOrders && activeOrders.map((o) => (
+                <OrderCard key={o.id} o={o} onOpen={() => setDetail(o)} />
               ))}
             </>
           )}
 
-          {!cab.loading && tab === 'reviews' && orders && (
+          {/* ── История: все прошлые заявки + переписки + отзывы ── */}
+          {!cab.loading && tab === 'history' && (
             <>
-              {orders.filter((o) => o.feedback || feedbackAccess({
-                waiting_payment_at: o.wait_pay_at || undefined,
-                payment_confirmed_at: o.paid_at || undefined,
-                feedback: o.feedback || undefined,
-              }).ready).length === 0 && (
+              {orders === null && (
+                <div className="flex justify-center py-10"><Loader2 size={20} className="animate-spin text-zinc-400" /></div>
+              )}
+              {historyOrders && historyOrders.length === 0 && (
                 <div className="text-center py-10">
-                  <Star size={36} className="text-zinc-200 mx-auto mb-3" />
-                  <p className="text-[13px] font-bold text-zinc-500">Отзывов пока нет</p>
-                  <p className="text-[11px] text-zinc-400 mt-1">Оценку можно оставить после выполнения заказа</p>
+                  <Clock size={36} className="text-zinc-200 mx-auto mb-3" />
+                  <p className="text-[13px] font-bold text-zinc-500">История пока пуста</p>
+                  <p className="text-[11px] text-zinc-400 mt-1">Здесь будут прошлые заявки, переписки и отзывы</p>
                 </div>
               )}
-              {orders.map((o) => {
-                const access = feedbackAccess({
-                  waiting_payment_at: o.wait_pay_at || undefined,
-                  payment_confirmed_at: o.paid_at || undefined,
-                  feedback: o.feedback || undefined,
-                });
-                if (!o.feedback && !access.ready) return null;
-                return (
-                  <div key={o.id} className="rounded-2xl bg-zinc-50 p-3.5">
-                    <div className="flex items-center gap-2 mb-1">
-                      <p className="text-[13px] font-bold text-zinc-900 truncate flex-1">{o.service_name}</p>
-                      <span className="text-[10px] text-zinc-400 shrink-0">{fmtDate(o.created_at)}</span>
-                    </div>
-                    {o.feedback ? (
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1">
-                          {[1, 2, 3, 4, 5].map((n) => (
-                            <Star key={n} size={15} className={n <= (o.feedback!.rating || 0) ? 'text-amber-400 fill-amber-400' : 'text-zinc-300'} />
-                          ))}
-                          <span className="text-[11px] text-zinc-500 ml-1.5">
-                            {o.feedback.resolved ? 'вопрос решён' : 'вопрос не решён'}
-                          </span>
-                        </div>
-                        {o.feedback.comment && (
-                          <p className="text-[12px] text-zinc-600 leading-snug">{o.feedback.comment}</p>
-                        )}
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setShowFeedback(true)}
-                        className="mt-1 w-full py-2.5 rounded-xl bg-zinc-900 text-white text-[12px] font-bold hover:bg-zinc-800 transition-colors"
-                      >
-                        Оставить отзыв
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
+              {historyOrders && historyOrders.map((o) => (
+                <OrderCard key={o.id} o={o} onOpen={() => setDetail(o)} />
+              ))}
             </>
           )}
 
-          {!cab.loading && tab === 'chat' && (
+          {/* ── Поддержка ── */}
+          {!cab.loading && tab === 'support' && (
             <div className="rounded-2xl bg-zinc-50 p-5 text-center">
               <div className="mx-auto w-12 h-12 rounded-full bg-white flex items-center justify-center mb-3 shadow-sm">
                 <MessageCircle size={22} className="text-zinc-700" />
               </div>
-              <h4 className="text-[15px] font-black text-zinc-900 mb-1.5">Чат с поддержкой</h4>
+              <h4 className="text-[15px] font-black text-zinc-900 mb-1.5">Поддержка</h4>
               <p className="text-[12.5px] text-zinc-500 leading-relaxed mb-4">
                 Переписка по заявкам и вопросам сервиса. История сохраняется всегда.
               </p>
@@ -355,6 +292,7 @@ export default function ClientCabinet({ onClose, onCreateOrder }: {
             </div>
           )}
 
+          {/* ── Профиль: только актуальная информация ── */}
           {!cab.loading && tab === 'profile' && cab.profile && (
             <div className="space-y-3">
               <div className="rounded-2xl bg-zinc-50 p-4 flex items-center gap-4">
@@ -373,26 +311,22 @@ export default function ClientCabinet({ onClose, onCreateOrder }: {
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-zinc-50 p-4 space-y-2 text-[13px]">
-                <div className="flex justify-between gap-3">
-                  <span className="text-zinc-500">Тип лица</span>
-                  <span className="font-bold text-zinc-900 text-right">
-                    {cab.profile.entity_type === 'legal' ? 'Юридическое' : 'Физическое'}
-                  </span>
+              {(cab.profile.entity_type === 'legal' || cab.profile.gender) && (
+                <div className="rounded-2xl bg-zinc-50 p-4 space-y-2 text-[13px]">
+                  {cab.profile.entity_type === 'legal' && cab.profile.org && (
+                    <div className="flex justify-between gap-3">
+                      <span className="text-zinc-500">Организация</span>
+                      <span className="font-bold text-zinc-900 text-right">{cab.profile.org}</span>
+                    </div>
+                  )}
+                  {cab.profile.gender && (
+                    <div className="flex justify-between gap-3">
+                      <span className="text-zinc-500">Пол</span>
+                      <span className="font-bold text-zinc-900">{cab.profile.gender === 'male' ? 'Мужской' : 'Женский'}</span>
+                    </div>
+                  )}
                 </div>
-                {cab.profile.entity_type === 'legal' && cab.profile.org && (
-                  <div className="flex justify-between gap-3">
-                    <span className="text-zinc-500">Организация</span>
-                    <span className="font-bold text-zinc-900 text-right">{cab.profile.org}</span>
-                  </div>
-                )}
-                {cab.profile.gender && (
-                  <div className="flex justify-between gap-3">
-                    <span className="text-zinc-500">Пол</span>
-                    <span className="font-bold text-zinc-900">{cab.profile.gender === 'male' ? 'Мужской' : 'Женский'}</span>
-                  </div>
-                )}
-              </div>
+              )}
 
               <button
                 type="button"
@@ -422,7 +356,17 @@ export default function ClientCabinet({ onClose, onCreateOrder }: {
         </div>
       </div>
 
-      {/* Отзыв по кнопке из вкладки */}
+      {/* Шторка заявки: реквизиты «как отправлена» + статус + переписка + отзыв */}
+      {detail && (
+        <ClientOrderSheet
+          order={detail}
+          clientPhone={cab.profile?.phone}
+          onClose={() => setDetail(null)}
+          onFeedback={() => { setDetail(null); setShowFeedback(true); }}
+        />
+      )}
+
+      {/* Отзыв по кнопке из шторки заявки */}
       {showFeedback && (
         <FeedbackModal prefillPhone={cab.profile?.phone || ''} onClose={() => setShowFeedback(false)} />
       )}

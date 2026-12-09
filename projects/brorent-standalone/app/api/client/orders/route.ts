@@ -28,7 +28,28 @@ function toDto(o: ServiceRequest): ClientOrderDto {
     wait_pay_at: str(m.waiting_payment_at),
     paid_at: str(m.payment_confirmed_at),
     feedback: m.feedback || null,
+    comment: str(m.comment) ?? str(m.description),
+    photos: collectPhotos(m),
+    client_name: o.client_name || '',
+    client_phone: o.client_phone || '',
   };
+}
+
+/** Фото клиента из metadata (строка/массив/объекты) — дедуп, ≤6, как видит мастер */
+function collectPhotos(m: NonNullable<ServiceRequest['metadata']>): string[] {
+  const out: string[] = [];
+  const push = (v: unknown): void => {
+    if (typeof v === 'string' && v) out.push(v);
+    else if (Array.isArray(v)) v.forEach(push);
+    else if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      for (const k of ['url', 'src', 'dataUrl']) if (k in o) push(o[k]);
+    }
+  };
+  push(m.photos);
+  push(m.client_photos);
+  push(m.photo);
+  return Array.from(new Set(out)).slice(0, 6);
 }
 
 /** Заявки клиента по номеру сессии — для кабинета (статусы, количество, отзывы) */

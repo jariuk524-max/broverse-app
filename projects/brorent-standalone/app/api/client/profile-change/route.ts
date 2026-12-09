@@ -5,6 +5,7 @@ import { validateProfileChange, type ProfileChangeRequest } from '@/lib/client-p
 import { appendChange, readChanges } from '@/lib/client-profile-changes-store';
 import { DATA_COLLECTION_LOCKED } from '@/lib/site-config';
 import { writeAudit } from '@/lib/admin/guard';
+import { clientIp, hit } from '@/lib/admin/security';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +40,14 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const blocked = guardOrigin(req);
   if (blocked) return blocked;
+  // 152-ФЗ/антиспам: не больше 5 запросов смены ФИО в минуту с одного IP
+  const limit = hit(`profile-change:${clientIp(req)}`, 5, 60_000);
+  if (!limit.ok) {
+    return NextResponse.json(
+      { ok: false, error: `Слишком много запросов — попробуйте через ${limit.retryAfterSec} с` },
+      { status: 429 },
+    );
+  }
   if (!dataUnlocked(req)) {
     return NextResponse.json({ ok: false, error: 'Изменение профиля временно закрыто' }, { status: 403 });
   }

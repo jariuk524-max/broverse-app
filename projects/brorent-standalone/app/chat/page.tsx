@@ -96,7 +96,8 @@ export default function ChatPage() {
     let saved = '';
     try { saved = localStorage.getItem(PHONE_KEY) || ''; } catch { /* нет доступа */ }
     if (digitsOf(saved).length < 10) return;
-    setPhone(formatPhone(digitsOf(saved)));
+    // Номер из localStorage подставляем отложенно — чтение только на клиенте
+    const t = window.setTimeout(() => setPhone(formatPhone(digitsOf(saved))), 0);
     let alive = true;
     (async () => {
       try {
@@ -110,7 +111,7 @@ export default function ChatPage() {
         }
       } catch { /* без сессии — вводим номер вручную */ }
     })();
-    return () => { alive = false; };
+    return () => { alive = false; window.clearTimeout(t); };
   }, [load]);
 
   // Подтягивание новых сообщений
@@ -182,12 +183,14 @@ export default function ChatPage() {
   // Гейт кабинета: в поддержку пишет только зарегистрированный клиент
   const cab = useClientCabinet();
 
-  // Подставляем номер профиля в поле входа (галку согласия ставит клиент)
-  useEffect(() => {
-    if (cab.registered && cab.session?.phone && !profile) {
-      setPhone(formatProfilePhone(cab.session.phone));
-    }
-  }, [cab.registered, cab.session?.phone, profile]);
+  // Подставляем номер профиля в поле входа (галку согласия ставит клиент) —
+  // в рендере через adjust-state, чтобы не каскадировать из эффекта
+  const profilePhone = cab.registered && cab.session?.phone && !profile ? cab.session.phone : null;
+  const [prevProfilePhone, setPrevProfilePhone] = useState<string | null>(null);
+  if (profilePhone !== prevProfilePhone) {
+    setPrevProfilePhone(profilePhone);
+    if (profilePhone) setPhone(formatProfilePhone(profilePhone));
+  }
 
   // 152-ФЗ: на время разработки вход закрыт заглушкой — данные не собираются
   const dataUnlocked = useDataUnlocked();

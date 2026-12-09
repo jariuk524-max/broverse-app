@@ -35,7 +35,10 @@ const PUBLIC_ALWAYS = ['/privacy', '/coming-soon', '/agreements'];
 /** Публичные API, без которых не работают вход клиента и формы (бот шлёт webhook снаружи) */
 const OPEN_API = [
   '/api/client-auth',
-  '/api/client', // кабинет клиента: профиль (регистрация) и заявки
+  // Кабинет клиента — только конкретные точки, без префикса /api/client целиком
+  '/api/client/profile', // профиль (регистрация, чтение/запись ПДн)
+  '/api/client/orders', // заявки клиента
+  '/api/client/profile-change', // запрос смены ФИО → на одобрение поддержки
   '/api/client-webhook',
   '/api/client-setup',
   '/api/master-register', // регистрация мастера с сайта (/master) — реальный аккаунт + анкета

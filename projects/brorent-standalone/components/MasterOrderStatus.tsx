@@ -271,7 +271,7 @@ export default function MasterOrderStatus({
     setAlts(null);
     setMasterPrice(null);
     setPriceAgreed(false);
-    setDeadline(Date.now() + DIRECT_TIMEOUT_MS);
+    setDeadline(new Date().getTime() + DIRECT_TIMEOUT_MS);
     setPhase('waiting');
   };
 

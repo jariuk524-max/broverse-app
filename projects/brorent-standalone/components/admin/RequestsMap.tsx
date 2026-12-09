@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, MapPin, Phone, X, CheckCircle2, XCircle, Package, RefreshCw } from 'lucide-react';
-import { orderPayPrice, STATUS_LABEL, type ServiceRequest, type RequestStatus } from '@/lib/requests';
+import { isRealOrder, orderPayPrice, STATUS_LABEL, type ServiceRequest, type RequestStatus } from '@/lib/requests';
 import {
   Map as MapLibreMap, Marker, Popup, NavigationControl, setWorkerUrl,
   LngLatBounds,
@@ -31,14 +31,6 @@ function esc(value: string): string {
       default: return '&#39;';
     }
   });
-}
-
-function isRealOrder(order: ServiceRequest): boolean {
-  if (order.service_name === 'Анкета мастера') return false;
-  if (order.service_name === 'Заявка на запуск города') return false;
-  if (order.metadata?.region_notify) return false;
-  if (order.metadata?.domain === 'master') return false;
-  return true;
 }
 
 function coord(value: unknown): number | null {

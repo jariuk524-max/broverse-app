@@ -64,7 +64,7 @@ export default function ContractsTab() {
     setBusy(false);
   };
 
-  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { queueMicrotask(load); }, []);
 
   const counts = { client: 0, master: 0, staff: 0 };
   for (const s of sigs || []) counts[s.type] = (counts[s.type] || 0) + 1;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { X } from 'lucide-react';
 
@@ -21,10 +21,13 @@ export default function ConsentCheckbox({
 }) {
   const [expanded, setExpanded] = useState(!checked);
 
-  // После подтверждения блок исчезает (сворачивается в одну строку)
-  useEffect(() => {
+  // После подтверждения блок исчезает (сворачивается в одну строку) —
+  // синхронизация в рендере (adjust-state), без каскада из эффекта
+  const [prevChecked, setPrevChecked] = useState<boolean | null>(null);
+  if (checked !== prevChecked) {
+    setPrevChecked(checked);
     if (checked) setExpanded(false);
-  }, [checked]);
+  }
 
   return (
     <div className="relative">

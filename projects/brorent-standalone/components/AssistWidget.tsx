@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { Sparkles, Send, X, Loader2, ChevronRight, RotateCcw } from 'lucide-react';
 
 type Msg = { id: string; role: 'user' | 'assistant'; text: string };
@@ -222,6 +223,13 @@ export default function AssistWidget({ onRequest }: { onRequest?: () => void }) 
                   <Send size={15} />
                 </button>
               </form>
+              <p className="text-[10px] leading-snug text-zinc-400 mt-1.5 px-1">
+                Сообщения видит только помощник — третьим лицам не передаём.{' '}
+                <Link href="/privacy" target="_blank" className="underline text-zinc-500 hover:text-zinc-700">
+                  Политика обработки ПДн
+                </Link>{' '}
+                (152-ФЗ).
+              </p>
             </div>
           </div>
         </div>

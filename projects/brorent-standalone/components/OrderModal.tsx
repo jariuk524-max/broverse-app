@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useCallback, useRef } from 'react';
-import { CheckCircle2, X, Phone, MessageCircle, Zap, Minus, Plus, Truck, ChevronLeft, ShoppingCart, Camera, Loader2 } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { CheckCircle2, X, Phone, MessageCircle, Zap, Minus, Plus, Truck, ChevronLeft, ShoppingCart, Camera, Loader2, MapPin } from 'lucide-react';
 import { createOrderInSupabase } from '@/lib/monolith-bridge';
 import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
@@ -16,6 +17,26 @@ import { useClientAuth } from '@/lib/use-client-auth';
 import ClientRegistrationSheet, { ClientGateLoading } from '@/components/ClientRegistrationSheet';
 import { useClientCabinet } from '@/lib/client-cabinet-context';
 import { useSheetExpand, SheetHandle } from '@/components/SheetExpand';
+
+// Карта выбора точки — лениво, maplibre не грузится, пока клиент не открыл карту
+const AddressMapPicker = dynamic(() => import('@/components/AddressMapPicker'), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[200px] rounded-xl bg-zinc-100 animate-pulse flex items-center justify-center text-[11px] font-semibold text-zinc-400">
+      Загрузка карты…
+    </div>
+  ),
+});
+
+/** display_name reverse-геокодинга: «Россия, Москва, ул. …» → «ул. …» — город клиент выбрал сам */
+function stripCityPrefix(display: string, city: string): string {
+  let s = display.replace(/^\s*Россия,\s*/i, '');
+  if (city) {
+    const esc = city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    s = s.replace(new RegExp(`^${esc},\\s*`, 'i'), '');
+  }
+  return s.trim() || display.trim();
+}
 
 export type OrderServiceItem = {
   name: string;
@@ -142,6 +163,10 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  // Точка на карте (мастер-заявка): координаты истина, адрес — обратный геокодинг
+  const [pickedGeo, setPickedGeo] = useState<{ lat: number; lng: number } | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
+  const pickSeqRef = useRef(0);
   const [comment, setComment] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -175,10 +200,6 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
     setTimeout(onClose, 300);
   }, [onClose]);
 
-  // 152-ФЗ: на время разработки вход закрыт заглушкой — данные не собираются.
-  // Владелец (вход по 0021 → cookie bv_owner) видит реальную форму.
-  if (DATA_COLLECTION_LOCKED && !isDataUnlockedNow()) return <DevStub variant="card" onClose={onClose} title="Заказы временно закрыты" />;
-
   const today = new Date();
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -204,7 +225,7 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
   const grandTotal = isMasterOrder ? dayPrice : rentalTotal + deliveryCost + returnCost + addonsTotal;
 
   const canProceed = dateOption && timeSlot;
-  const canSubmit = name && phone && pdConsent && contractOk && (isMasterOrder ? !!address : (deliveryType === 'pickup' || address));
+  const canSubmit = name && phone && pdConsent && contractOk && (isMasterOrder ? (!!address || !!pickedGeo) : (deliveryType === 'pickup' || address));
 
   const toggleAddon = (id: string) => {
     setSelectedAddons(prev => prev.includes(id) ? prev.filter(a => a !== id) : [...prev, id]);
@@ -217,6 +238,21 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
     const src = await fileToPhoto(file);
     if (src) setPhoto(src);
   };
+
+  // Тап по карте: координаты фиксируем сразу, адрес подтягиваем reverse-геокодингом
+  // (при неудаче координаты всё равно точные — заявка не теряет точку на карте)
+  const handlePick = useCallback(async (c: { lat: number; lng: number }) => {
+    setPickedGeo(c);
+    const seq = ++pickSeqRef.current;
+    try {
+      const r = await fetch(`/api/geocode?lat=${c.lat}&lng=${c.lng}`, { signal: AbortSignal.timeout(7000) });
+      const j = await r.json().catch(() => null);
+      if (seq !== pickSeqRef.current) return; // клиент уже ткнул в другую точку
+      if (j?.ok && typeof j.display_name === 'string' && j.display_name) {
+        setAddress(stripCityPrefix(j.display_name, activeCityName));
+      }
+    } catch { /* без текста адреса — координаты уйдут в заявку сами */ }
+  }, [activeCityName]);
 
   const handleSubmit = useCallback(async () => {
     if (!canSubmit || submitting) return; // 152-ФЗ + договор обязательны
@@ -240,10 +276,13 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
           : iso(today);
     const addons = ADDON_PRODUCTS.filter(p => selectedAddons.includes(p.id)).map(p => p.name).join(', ');
     const toolsList = items.map(i => `${i.name} (${i.price} ₽/день)`).join(', ');
-    // Точный адрес заявки: геокодим перед созданием — заявка уйдёт на карту мастера
-    // именно по этим координатам. Не нашли адрес — координаты честно null (без выдумок).
+    // Точный адрес заявки: точка с карты — координаты напрямую (без геокодинга);
+    // ручной ввод — геокодим перед созданием, заявка уйдёт на карту мастера по ним.
+    // Не нашли адрес — координаты честно null (без выдумок).
     let geo: { lat?: number; lng?: number } = {};
-    if (isMasterOrder && address.trim()) {
+    if (isMasterOrder && pickedGeo) {
+      geo = { lat: pickedGeo.lat, lng: pickedGeo.lng };
+    } else if (isMasterOrder && address.trim()) {
       try {
         const gRes = await fetch(`/api/geocode?q=${encodeURIComponent(`${activeCityName}, ${address.trim()}`)}`, {
           signal: AbortSignal.timeout(9000),
@@ -261,7 +300,11 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
       // Мастер: настоящий домен услуги (wash/build/…) — чтобы заявку видно в /admin по сайту,
       // адресат задаётся через metadata.master_*; арендная заявка оставляет service='rental'
       service: service.isMaster ? (service.domain || 'verse') : 'rental',
-      address: address.trim() ? `${activeCityName}, ${address.trim()}` : `${activeCityName}, доставка`,
+      address: address.trim()
+        ? `${activeCityName}, ${address.trim()}`
+        : pickedGeo
+          ? activeCityName // точка на карте без текста — город клиент выбрал, координаты точные
+          : `${activeCityName}, доставка`,
       price: grandTotal,
       client_name: name,
       client_phone: phone,
@@ -335,7 +378,12 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
     } finally {
       setSubmitting(false);
     }
-  }, [canSubmit, submitting, auth, service.name, service.brand, items, address, dateOption, customDate, timeSlot, rentDays, name, phone, comment, photo, grandTotal, deliveryType, returnType, paymentMethod, selectedAddons, activeCityName, activeCity, activeRegion]);
+  }, [canSubmit, submitting, auth, service.name, service.brand, items, address, pickedGeo, dateOption, customDate, timeSlot, rentDays, name, phone, comment, photo, grandTotal, deliveryType, returnType, paymentMethod, selectedAddons, activeCityName, activeCity, activeRegion]);
+
+  // 152-ФЗ: на время разработки вход закрыт заглушкой — данные не собираются.
+  // Владелец (вход по 0021 → cookie bv_owner) видит реальную форму.
+  // Проверка — ПОСЛЕ всех хуков (порядок хуков не должен зависеть от ветвления).
+  if (DATA_COLLECTION_LOCKED && !isDataUnlockedNow()) return <DevStub variant="card" onClose={onClose} title="Заказы временно закрыты" />;
 
   // Гость без профиля: вместо формы — регистрация (вход по коду → профиль)
   if (cab.loading) return <ClientGateLoading onClose={handleClose} />;
@@ -666,18 +714,47 @@ export default function OrderModal({ service, cartItems, onClose }: OrderModalPr
                   {(isMasterOrder || deliveryType === 'courier') && (
                     <div>
                       <label className="text-[11px] font-semibold text-zinc-500 mb-1 block">{isMasterOrder ? 'Адрес (где работа)' : 'Адрес доставки'}</label>
-                      <input type="text" inputMode="text" placeholder="Улица, дом, корпус, кв." value={address} onChange={(e) => setAddress(e.target.value)}
+                      <input type="text" inputMode="text" placeholder={isMasterOrder ? 'Улица, дом, корпус, кв. — или укажите точку на карте' : 'Улица, дом, корпус, кв.'} value={address}
+                        onChange={(e) => { setAddress(e.target.value); setPickedGeo(null); }}
                         className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-3.5 text-[15px] outline-none focus:border-[#00BCD4] focus:ring-2 focus:ring-[#00BCD4]/20 transition-all" />
+                      {isMasterOrder && (
+                        <div className="mt-1.5 space-y-1.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <button type="button" onClick={() => setMapOpen((v) => !v)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${pickedGeo ? 'bg-emerald-50 text-emerald-600 border border-emerald-200' : 'bg-[#E0F7FA] text-[#00BCD4] border border-[#00BCD4]/20 hover:bg-[#E0F7FA]/70'}`}>
+                              <MapPin size={12} /> {mapOpen ? 'Скрыть карту' : pickedGeo ? 'Изменить точку на карте' : 'Указать точку на карте'}
+                            </button>
+                            {pickedGeo && (
+                              <button type="button" onClick={() => { setPickedGeo(null); pickSeqRef.current++; }}
+                                className="text-[10px] font-semibold text-zinc-400 hover:text-rose-500">
+                                Убрать точку
+                              </button>
+                            )}
+                          </div>
+                          {pickedGeo && (
+                            <p className="text-[10px] font-semibold text-emerald-600">
+                              ✓ Точка на карте — координаты уйдут в заявку без уточнения адреса
+                            </p>
+                          )}
+                          {mapOpen && (
+                            <AddressMapPicker
+                              center={{ lat: activeRegion?.lat ?? 55.7558, lng: activeRegion?.lng ?? 37.6173 }}
+                              value={pickedGeo}
+                              onPick={handlePick}
+                            />
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                   <div>
-                    <label className="text-[11px] font-semibold text-zinc-500 mb-1 block">{isMasterOrder ? 'Описание работы' : 'Комментарий'} <span className="text-zinc-300">(необязательно)</span></label>
+                    <label className="text-[11px] font-semibold text-zinc-500 mb-1 block">{isMasterOrder ? 'Описание работы' : 'Комментарий'} <span className="text-zinc-300">{isMasterOrder ? '(необязательно · ёмкое описание — мастер сразу поймёт объём и детали)' : '(необязательно)'}</span></label>
                     <textarea placeholder={isMasterOrder ? 'Что нужно сделать: детали, материалы, подъезд, этаж, код домофона…' : 'Подъезд, этаж, код домофона...'} value={comment} onChange={(e) => setComment(e.target.value)}
                       className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-3 text-[15px] outline-none focus:border-[#00BCD4] focus:ring-2 focus:ring-[#00BCD4]/20 transition-all resize-none h-20" />
                   </div>
                   {isMasterOrder && (
                     <div>
-                      <label className="text-[11px] font-semibold text-zinc-500 mb-1 block">Фото <span className="text-zinc-300">(необязательно, поможет мастеру оценить работу)</span></label>
+                      <label className="text-[11px] font-semibold text-zinc-500 mb-1 block">Фото <span className="text-zinc-300">(необязательно · информационные — до выезда мастера, помогут оценить работу)</span></label>
                       <button
                         type="button"
                         onClick={() => photoInputRef.current?.click()}

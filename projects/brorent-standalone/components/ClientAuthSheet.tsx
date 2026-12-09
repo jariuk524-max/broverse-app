@@ -5,6 +5,7 @@ import { X, Send, Loader2, KeyRound, LogIn } from 'lucide-react';
 import Link from 'next/link';
 import type { ClientSession } from '@/lib/client-auth';
 import { useSheetExpand, SheetHandle } from '@/components/SheetExpand';
+import ConsentBlock from '@/components/ConsentBlock';
 
 type Step = 'phone' | 'code';
 
@@ -77,6 +78,7 @@ export default function ClientAuthSheet({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [pdConsent, setPdConsent] = useState(false);
   const sheet = useSheetExpand();
 
   // onDone — из пропсов, держим стабильную ссылку для поллинга
@@ -85,6 +87,7 @@ export default function ClientAuthSheet({
 
   // Возврат из чата бота (перезагрузка WebView) — восстанавливаем шаг ожидания
   useEffect(() => {
+    let restore: (() => void) | null = null;
     try {
       const raw = sessionStorage.getItem(AUTH_ATT_KEY);
       if (!raw) return;
@@ -93,15 +96,20 @@ export default function ClientAuthSheet({
         sessionStorage.removeItem(AUTH_ATT_KEY);
         return;
       }
-      setAtt(s.att);
-      setPhone((p) => s.phone || p);
-      setSentDirect(!!s.sent);
-      setStartLink(s.start || '');
-      setStep('code');
+      // Восстановление шага — отложенным таймером: sessionStorage читаем
+      // только на клиенте, setState не каскадирует рендер в теле эффекта
+      restore = () => {
+        setAtt(s.att);
+        setPhone((p) => s.phone || p);
+        setSentDirect(!!s.sent);
+        setStartLink(s.start || '');
+        setStep('code');
+      };
     } catch {
       /* sessionStorage недоступен — просто начинаем с телефона */
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const t = restore ? window.setTimeout(restore, 0) : null;
+    return () => { if (t) window.clearTimeout(t); };
   }, []);
 
   // Поллинг: нажали «✓ Подтвердить вход» в чате → входим автоматически;
@@ -168,6 +176,10 @@ export default function ClientAuthSheet({
     autoDoneRef.current = false;
     if (digitsOf(phone).length !== 11) {
       setError('Введите номер телефона полностью');
+      return;
+    }
+    if (!pdConsent) {
+      setError('Отметьте согласие на обработку персональных данных');
       return;
     }
     setBusy(true);
@@ -272,10 +284,17 @@ export default function ClientAuthSheet({
                 className={inputCls}
               />
               {error && <p className="text-[13px] font-medium text-red-500">{error}</p>}
+              <ConsentBlock
+                type="client"
+                subjectKey={phone}
+                mode="pd"
+                accepted={pdConsent}
+                onChange={setPdConsent}
+              />
               <button
                 type="button"
                 onClick={requestCode}
-                disabled={busy}
+                disabled={busy || !pdConsent}
                 className="w-full py-3.5 rounded-2xl bg-[#00BCD4] text-white text-sm font-bold hover:bg-[#0097A7] transition-all disabled:opacity-40 flex items-center justify-center gap-2 active:scale-[0.98]"
               >
                 {busy ? <Loader2 size={15} className="animate-spin" /> : <KeyRound size={15} />}
@@ -361,11 +380,12 @@ export default function ClientAuthSheet({
           )}
 
           <p className="text-[10px] leading-snug text-zinc-400 pt-1">
-            Продолжая, вы соглашаетесь с{' '}
+            Вход защищён одноразовым кодом — пароль не нужен. Политика обработки ПДн — в блоке
+            согласия выше и на странице{' '}
             <Link href="/privacy" target="_blank" className="underline text-zinc-500 hover:text-zinc-700">
-              Политикой обработки персональных данных
+              «Персональные данные»
             </Link>{' '}
-            (152-ФЗ). Вход защищён одноразовым кодом — пароль не нужен.
+            (152-ФЗ).
           </p>
         </div>
       </div>

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Check, Copy, ExternalLink, Scale } from 'lucide-react';
+import { AlertTriangle, Check, Copy, ExternalLink, Scale } from 'lucide-react';
 import {
   AGREEMENT_LIST,
   AGREEMENT_OPERATOR_REQUISITES,
@@ -57,6 +57,16 @@ export default function LawyersTab() {
         <p className="text-[12px] text-zinc-500">
           Три договора Оператора целиком: читайте здесь и копируйте каждый по отдельности —
           кнопка «Скопировать» переносит полный текст документа в буфер обмена.
+        </p>
+      </div>
+
+      <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex items-start gap-2">
+        <AlertTriangle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+        <p className="text-[11.5px] text-amber-900 leading-snug">
+          <b>Черновик:</b> реквизиты Оператора в текстах — плейсхолдеры
+          («ИП [ФИО], ИНН [ИНН]…»). Перед публичным запуском подставить реальные данные
+          в <span className="font-mono">lib/agreements/consts.ts</span> и вычитать тексты юристом —
+          до этого договоры не публиковать.
         </p>
       </div>
 

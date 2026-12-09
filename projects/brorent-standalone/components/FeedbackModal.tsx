@@ -45,9 +45,12 @@ export default function FeedbackModal({ onClose, prefillPhone = '' }: FeedbackMo
   const cab = useClientCabinet();
   const sheet = useSheetExpand();
 
-  // Кабинет передал номер профиля — подставляем в поиск (галку согласия ставит клиент)
+  // Кабинет передал номер профиля — подставляем в поиск (галку согласия ставит клиент);
+  // синхронизацию откладываем таймером, чтобы не каскадировать рендер из эффекта
   useEffect(() => {
-    if (prefillPhone && !phone) setPhone(prefillPhone);
+    if (!prefillPhone || phone) return;
+    const t = window.setTimeout(() => setPhone(prefillPhone), 0);
+    return () => window.clearTimeout(t);
   }, [prefillPhone, phone]);
 
   const search = useCallback(async () => {

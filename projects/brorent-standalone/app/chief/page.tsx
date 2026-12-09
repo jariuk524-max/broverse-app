@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { currentAdmin } from '@/lib/admin/guard';
 import AdminPage from '../admin/page';
 
@@ -30,12 +31,12 @@ export default async function ChiefPage() {
             Вы вошли как {admin.display_name || admin.login}. Если нужно поделиться кабинетом —
             руководитель включает доступ в разделе «Команда».
           </p>
-          <a
+          <Link
             href="/admin"
             className="block w-full py-3 rounded-2xl bg-white text-zinc-900 text-sm font-bold active:scale-[0.98] transition-transform"
           >
             Перейти в мой кабинет
-          </a>
+          </Link>
         </div>
       </div>
     );

@@ -25,7 +25,11 @@ export function isDataUnlockedNow(): boolean {
 export function useDataUnlocked(): boolean {
   const [unlocked, setUnlocked] = useState(false);
   useEffect(() => {
-    if (hasOwnerCookie()) setUnlocked(true);
+    // cookie читаем только на клиенте — подъём флага откладываем таймером
+    const t = window.setTimeout(() => {
+      if (hasOwnerCookie()) setUnlocked(true);
+    }, 0);
+    return () => window.clearTimeout(t);
   }, []);
   return unlocked;
 }

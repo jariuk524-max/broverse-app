@@ -6,6 +6,7 @@ import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
 import { regionTimezone, type Weather } from '@/lib/weather';
 import { useClientCabinet } from '@/lib/client-cabinet-context';
+import { useHydrated } from '@/lib/use-hydrated';
 
 /**
  * Компактная пилюля «город · время · погода» для хедера главной.
@@ -21,14 +22,12 @@ export default function TimeWeatherPill() {
   const [open, setOpen] = useState(false);
   const [weather, setWeather] = useState<Weather | null>(null);
   const [now, setNow] = useState(() => new Date());
-  const [mounted, setMounted] = useState(false);
+  const mounted = useHydrated();
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const region = regions.find((r) => r.id === cityId) || regions[0];
-
-  useEffect(() => { setMounted(true); }, []);
 
   // Тикающие часы — раз в 15 секунд
   useEffect(() => {

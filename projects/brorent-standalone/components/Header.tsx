@@ -33,9 +33,15 @@ export default function Header() {
   const [aboutVisible, setAboutVisible] = useState(false);
   const cab = useClientCabinet();
 
+  // Открытие/закрытие «О проекте»: показ — после двух кадров анимации (эффект),
+  // скрытие — adjust-state в рендере, без каскада из эффекта
+  const [prevShowAbout, setPrevShowAbout] = useState(showAbout);
+  if (showAbout !== prevShowAbout) {
+    setPrevShowAbout(showAbout);
+    if (!showAbout) setAboutVisible(false);
+  }
   useEffect(() => {
     if (showAbout) requestAnimationFrame(() => requestAnimationFrame(() => setAboutVisible(true)));
-    else setAboutVisible(false);
   }, [showAbout]);
 
   const handleCloseAbout = useCallback(() => { setAboutVisible(false); setTimeout(() => setShowAbout(false), 300); }, []);

@@ -155,10 +155,16 @@ export default function SupportChat({
     }
   }, [active]);
 
+  // Переключили тред — очищаем ленту в рендере (adjust-state), без каскада из эффекта
+  const [prevActive, setPrevActive] = useState<Contact | null>(active);
+  if (active !== prevActive) {
+    setPrevActive(active);
+    if (active) setMsgs(null);
+  }
+
   useEffect(() => {
     if (!active) return;
-    setMsgs(null);
-    loadMsgs();
+    queueMicrotask(loadMsgs);
     const t = setInterval(() => { if (!document.hidden) loadMsgs(); }, 5000);
     return () => clearInterval(t);
   }, [active, loadMsgs]);

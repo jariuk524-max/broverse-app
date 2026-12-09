@@ -37,7 +37,7 @@ export const PROMO_TEMPLATES = [
     label: 'Свой текст',
     title: '',
     body: '',
-    cta: 'Забрать уровень',
+    cta: 'Открыть направление',
     action: '' as const,
     url: '',
   },
@@ -71,19 +71,24 @@ export default function PromoEditor({ open, onClose, onCreated, masters, presetM
 
   useEffect(() => {
     if (!open) return;
-    const t = PROMO_TEMPLATES.find((x) => x.id === (presetMaster ? 'custom' : 'direction'))!;
-    setTemplateId(presetMaster ? 'custom' : 'direction');
-    setTitle(t.title);
-    setText(t.body);
-    setCta(t.cta);
-    setUrl(t.url);
-    setAction(t.action);
-    setAudKind(presetMaster ? 'master' : 'all');
-    setAudience(presetMaster?.id || '');
-    setGroup(Object.keys(MASTER_DIRECTIONS)[0] || 'cleaning');
-    setStartAt(toLocalInput(new Date()));
-    setEndAt(toLocalInput(new Date(Date.now() + 7 * 24 * 3600 * 1000)));
-    setErr('');
+    // Инициализацию полей из шаблона откладываем таймером: даты и текст
+    // считаем вне тела эффекта, setState не каскадирует рендер
+    const t = window.setTimeout(() => {
+      const tpl = PROMO_TEMPLATES.find((x) => x.id === (presetMaster ? 'custom' : 'direction'))!;
+      setTemplateId(presetMaster ? 'custom' : 'direction');
+      setTitle(tpl.title);
+      setText(tpl.body);
+      setCta(tpl.cta);
+      setUrl(tpl.url);
+      setAction(tpl.action);
+      setAudKind(presetMaster ? 'master' : 'all');
+      setAudience(presetMaster?.id || '');
+      setGroup(Object.keys(MASTER_DIRECTIONS)[0] || 'cleaning');
+      setStartAt(toLocalInput(new Date()));
+      setEndAt(toLocalInput(new Date(Date.now() + 7 * 24 * 3600 * 1000)));
+      setErr('');
+    }, 0);
+    return () => window.clearTimeout(t);
   }, [open, presetMaster]);
 
   if (!open) return null;
@@ -232,7 +237,7 @@ export default function PromoEditor({ open, onClose, onCreated, masters, presetM
             className={`${INPUT} resize-none`}
             maxLength={1000}
           />
-          <input value={cta} onChange={(e) => setCta(e.target.value)} placeholder="Кнопка: Забрать уровень" className={INPUT} maxLength={60} />
+          <input value={cta} onChange={(e) => setCta(e.target.value)} placeholder="Кнопка: Открыть направление" className={INPUT} maxLength={60} />
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}

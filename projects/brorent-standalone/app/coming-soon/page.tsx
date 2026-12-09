@@ -3,7 +3,7 @@ import AccessForm from './AccessForm';
 
 export const metadata = {
   title: 'BroVerse — проект в разработке',
-  description: 'Проект BroVerse в стадии разработки.',
+  description: 'BroVerse — экосистема услуг: химчистка, ремонт, переезды, аренда инструмента и сад. Скоро запуск.',
   robots: { index: false },
 };
 
@@ -17,8 +17,8 @@ export default function ComingSoonPage() {
         Мы в разработке
       </h1>
       <p className="text-sm text-zinc-500 max-w-xs leading-relaxed">
-        Проект BroVerse сейчас в стадии разработки и пока не работает —
-        запустимся, когда всё будет готово.
+        BroVerse — экосистема услуг: химчистка, ремонт, переезды, аренда инструмента и сад.
+        Собираем сервисы и мастеров в одном месте — запустимся, когда всё будет готово.
       </p>
       <AccessForm />
     </div>

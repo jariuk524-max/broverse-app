@@ -76,7 +76,15 @@ export async function POST(req: Request) {
       .single();
     if (!order) return NextResponse.json({ ok: true, skipped: 'not_found' });
 
-    const meta = (order.metadata || {}) as Record<string, any>;
+    const meta = (order.metadata || {}) as {
+      declined_by?: unknown;
+      declined_notified_at?: string | null;
+      declined_name?: string;
+      rematch_agreed?: boolean;
+      master_id?: string;
+      master_name?: string;
+      accepted_notified_for?: string | null;
+    } & Record<string, unknown>;
     let text = '';
     const patch: Record<string, unknown> = {};
     let needsFlag = false;

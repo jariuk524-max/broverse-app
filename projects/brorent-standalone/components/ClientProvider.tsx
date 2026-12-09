@@ -25,8 +25,11 @@ export default function ClientCabinetProvider({ children }: { children: ReactNod
 
   const sessionRef = useRef<ClientSession | null>(null);
   const profileRef = useRef<ClientProfile | null>(null);
-  sessionRef.current = session;
-  profileRef.current = profile;
+  // «Последние» значения для колбэков кабинета — обновляем после рендера (эффект)
+  useEffect(() => {
+    sessionRef.current = session;
+    profileRef.current = profile;
+  });
 
   const registered = !!(session && profile && isProfileComplete(profile));
 

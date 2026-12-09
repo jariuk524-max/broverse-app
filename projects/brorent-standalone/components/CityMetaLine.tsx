@@ -6,6 +6,7 @@ import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
 import { regionTimezone } from '@/lib/weather';
 import { useClientCabinet } from '@/lib/client-cabinet-context';
+import { useHydrated } from '@/lib/use-hydrated';
 
 /**
  * Блок «дата, время и смена города» — под каруселью подсказок на главной.
@@ -19,14 +20,12 @@ export default function CityMetaLine() {
   const cab = useClientCabinet();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
-  const [mounted, setMounted] = useState(false);
+  const mounted = useHydrated();
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const region = regions.find((r) => r.id === cityId) || regions[0];
-
-  useEffect(() => { setMounted(true); }, []);
 
   // Тикающие часы — раз в 15 секунд
   useEffect(() => {
@@ -83,7 +82,7 @@ export default function CityMetaLine() {
   }, [open]);
 
   return (
-    <div ref={wrapRef} className="relative mb-8">
+    <div ref={wrapRef} className="relative mb-3">
       <button
         ref={btnRef}
         type="button"

@@ -122,7 +122,7 @@ export default function ClientsTab() {
     setBusy(false);
   };
 
-  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { queueMicrotask(load); }, []);
 
   const loadMsgs = async (phone: string) => {
     if (msgsPhone === phone && msgs) {

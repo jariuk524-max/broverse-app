@@ -36,11 +36,14 @@ export function useCityId(): [string, (id: string) => void] {
   const [id, setId] = useState('');
 
   useEffect(() => {
-    setId(readCityId());
     const sync = () => setId(readCityId());
+    // Первую синхронизацию откладываем: localStorage читаем только на клиенте
+    // и не каскадируем рендер в теле эффекта
+    const t = window.setTimeout(sync, 0);
     window.addEventListener(EVT, sync);
     window.addEventListener('storage', sync);
     return () => {
+      window.clearTimeout(t);
       window.removeEventListener(EVT, sync);
       window.removeEventListener('storage', sync);
     };

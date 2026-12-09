@@ -16,6 +16,21 @@ import { useCityId, masterInCity } from '@/lib/city';
 import { useRegions } from '@/lib/use-regions';
 import { GARDEN_CATEGORIES } from '@/data/garden-services';
 
+/** Сырая услуга из /api/services и /api/catalog/* — поля приходят нестрогие */
+type RawService = {
+  name?: string;
+  label?: string;
+  desc?: string;
+  description?: string;
+  price?: string | number;
+  domain?: string;
+  brand?: string;
+  color?: string;
+  icon?: string;
+  time?: string;
+  image?: string;
+};
+
 /**
  * Аватары 6 брендов — в стиле app-иконок (iOS/Яндекс.Еда):
  * скруглённый квадрат с фирменным градиентом + белый глиф.
@@ -134,27 +149,39 @@ type CategoryCard = {
 /** Версия обложек — бамп при замене PNG, чтобы Telegram WebView не отдавал кэш */
 const ART_V = '20261120-1';
 
+/** Гарантии и выгоды в карточке услуги — по брендам (честно, без хардкода «12 мес» для всех) */
+const DOMAIN_PERKS: Record<string, string[]> = {
+  wash: ['Выезд в удобное время', 'Сертифицированные средства', 'Фиксированная цена после осмотра'],
+  build: ['Смета до начала работ', 'Гарантия на работы', 'Уборка после ремонта'],
+  frame: ['Диагностика за 5 минут', 'Оригинальные детали', 'Гарантия на ремонт'],
+  move: ['Цена фиксируется до подачи', 'Экипаж и машина', 'Сборка и разборка мебели'],
+  rent: ['Диагностика перед выдачей', 'Замена при поломке', 'Доставка на объект'],
+  garden: ['Работы по сезону', 'Убираем за собой', 'План согласуем заранее'],
+  verse: ['Мастер проверен', 'Цена до выезда', 'Гарантия на работы'],
+  default: ['Цена до выезда', 'Без скрытых доплат', 'Гарантия на работы'],
+};
+
 const CATEGORIES: CategoryCard[] = [
-  { id: 'wash', label: 'BroWash', tagline: 'Химчистка как искусство', desc: 'Диваны, матрасы, ковры и салоны авто — глубокая чистка с выездом', color: '#4285F4', bg: '#EBF3FF', chips: ['От 350 ₽', 'Выезд от 1 ч'], art: `/sites/browash.png?v=${ART_V}` },
-  { id: 'build', label: 'BroBuild', tagline: 'Дом починим под ключ', desc: 'Ремонт квартир, сантехника, электрика и бытовая техника', color: '#EA4335', bg: '#FDECEA', chips: ['Смета за 15 мин', 'Гарантия'], art: `/sites/brobuild.png?v=${ART_V}` },
-  { id: 'frame', label: 'BroFrame', tagline: 'Живая электроника', desc: 'Экраны смартфонов, ноутбуки, роботы и сетевое оборудование', color: '#FBBC05', bg: '#FEF7E0', chips: ['Ремонт от 30 мин', 'Оригинальные детали'], art: `/sites/broframe.png?v=${ART_V}` },
-  { id: 'move', label: 'BroMove', tagline: 'Переезд без хлопот', desc: 'Квартирные и офисные переезды, сборка мебели, грузоперевозки', color: '#34A853', bg: '#E8F5E9', chips: ['Подача от 1 ч', 'Экипаж 2+'], art: `/sites/bromove.png?v=${ART_V}` },
-  { id: 'rent', label: 'BroRent', tagline: 'Инструмент напрокат', desc: 'Профессиональный инструмент и техника посуточно с доставкой', color: '#00BCD4', bg: '#E0F7FA', chips: ['От 500 ₽/день', 'Доставка'], art: `/sites/brorent.png?v=${ART_V}` },
-  { id: 'garden', label: 'BroGarden', tagline: 'Всё зелёное — у нас', desc: 'Озеленение, стрижка газонов и уборка снега на участке', color: '#16A34A', bg: '#E7F6EC', chips: ['Сезон 24/7', 'Участок под ключ'], art: `/sites/brogarden.png?v=${ART_V}` },
+  { id: 'wash', label: 'BroWash', tagline: 'Диван как новый — за один визит', desc: 'Химчистка диванов, матрасов, ковров и салонов авто с выездом мастера', color: '#4285F4', bg: '#EBF3FF', chips: ['Выезд от 1 ч', 'Экостредства'], art: `/sites/browash.png?v=${ART_V}` },
+  { id: 'build', label: 'BroBuild', tagline: 'Ремонт под ключ с фиксированной сметой', desc: 'Квартиры и дома: сантехника, электрика, отделка и бытовая техника', color: '#EA4335', bg: '#FDECEA', chips: ['Смета за 15 мин', 'Гарантия'], art: `/sites/brobuild.png?v=${ART_V}` },
+  { id: 'frame', label: 'BroFrame', tagline: 'Электроника снова как новая', desc: 'Ремонт экранов смартфонов и ноутбуков, роботов и сетевого оборудования', color: '#FBBC05', bg: '#FEF7E0', chips: ['Диагностика за 5 мин', 'Оригинальные детали'], art: `/sites/broframe.png?v=${ART_V}` },
+  { id: 'move', label: 'BroMove', tagline: 'Переезд без хлопот и сюрпризов', desc: 'Квартирные и офисные переезды, сборка мебели, грузоперевозки', color: '#34A853', bg: '#E8F5E9', chips: ['Подача от 1 ч', 'Экипаж 2+'], art: `/sites/bromove.png?v=${ART_V}` },
+  { id: 'rent', label: 'BroRent', tagline: 'Инструмент напрокат — без покупки', desc: 'Профессиональный инструмент и техника посуточно, с доставкой на объект', color: '#00BCD4', bg: '#E0F7FA', chips: ['Посуточно', 'Доставка'], art: `/sites/brorent.png?v=${ART_V}` },
+  { id: 'garden', label: 'BroGarden', tagline: 'Участок в порядке круглый год', desc: 'Озеленение, стрижка газонов и уборка снега — одна бригада на весь сезон', color: '#16A34A', bg: '#E7F6EC', chips: ['Выезд в день обращения', 'Под ключ'], art: `/sites/brogarden.png?v=${ART_V}` },
 ];
 
 const TRUST_ITEMS = [
   { icon: Shield, label: 'Мастера проверены', desc: 'Паспорт, отзывы и опыт — модерация до публикации', color: '#34A853' },
-  { icon: Star, label: 'Рейтинг 5.0', desc: 'Средняя оценка только по завершённым заказам', color: '#FBBC05' },
-  { icon: Clock, label: 'Выезд от 1 часа', desc: 'Время приезда подтверждаем при приёме заявки', color: '#4285F4' },
-  { icon: CheckCircle2, label: 'Гарантия до 12 мес', desc: 'Фиксируем в заказе — документы по запросу', color: '#EA4335' },
+  { icon: Star, label: 'Реальные отзывы', desc: 'Оценки только по завершённым заказам', color: '#FBBC05' },
+  { icon: Clock, label: 'Удобное окно выезда', desc: 'Время приезда подтверждаем при принятии заявки', color: '#4285F4' },
+  { icon: CheckCircle2, label: 'Гарантия на работы', desc: 'Фиксируем в заказе — документы по запросу', color: '#EA4335' },
 ];
 
 const HOW_IT_WORKS = [
-  { num: '01', title: 'Опишите задачу', desc: 'Словом или фото — поймём суть и подберём услугу', chips: ['Диагноз за 5 минут', 'Цена до выезда'], color: '#4285F4', bg: '#EBF3FF' },
-  { num: '02', title: 'Ответим за 5 минут', desc: 'Уточним детали и назовём точную стоимость и время', chips: ['Выезд бесплатный', 'Без скрытых доплат'], color: '#EA4335', bg: '#FDECEA' },
-  { num: '03', title: 'Мастер выполнит работу', desc: 'Приедет в удобное окно и сделает аккуратно', chips: ['Фотоотчёт после работ', 'Сроки фиксируем'], color: '#FBBC05', bg: '#FEF7E0' },
-  { num: '04', title: 'Принимайте и платите', desc: 'Проверьте результат — оплата только после приёмки', chips: ['Оплата после работы', 'Гарантия 12 месяцев'], color: '#34A853', bg: '#E8F5E9' },
+  { num: '01', title: 'Опишите задачу', desc: 'Словом или фото — поймём суть и подберём услугу', chips: ['Разбор за 5 минут', 'Цена до выезда'], color: '#4285F4', bg: '#EBF3FF' },
+  { num: '02', title: 'Свяжемся за 5–15 минут', desc: 'Уточним детали и назовём точную стоимость и время', chips: ['Выезд по согласованию', 'Без скрытых доплат'], color: '#EA4335', bg: '#FDECEA' },
+  { num: '03', title: 'Мастер выполнит работу', desc: 'Приедет в согласованное окно и сделает аккуратно', chips: ['Фотоотчёт после работ', 'Сроки фиксируем'], color: '#FBBC05', bg: '#FEF7E0' },
+  { num: '04', title: 'Принимайте и платите', desc: 'Проверьте результат — оплата только после приёмки', chips: ['Оплата после работы', 'Гарантия на работы'], color: '#34A853', bg: '#E8F5E9' },
 ];
 
 function ServiceDetailModal({ service, onOrder, onClose, onOpenProfile }: { service: OrderServiceItem; onOrder: () => void; onClose: () => void; onOpenProfile?: () => void }) {
@@ -276,11 +303,11 @@ function ServiceDetailModal({ service, onOrder, onClose, onOpenProfile }: { serv
             <span className="text-xl font-black text-zinc-900">от {service.price} ₽</span>
             <div className="flex items-center gap-1.5 text-[11px] text-zinc-400"><Clock size={12} />{service.time}</div>
           </div>
-          <p className="text-sm text-zinc-600 leading-relaxed mb-5">{service.desc}. Выезд мастера в удобное время, фиксированная стоимость без скрытых доплат. Гарантия на все виды работ.</p>
+          <p className="text-sm text-zinc-600 leading-relaxed mb-5">{service.desc}. Цена и время подтверждаем до выезда — без скрытых доплат.</p>
           <div className="space-y-2.5 mb-6">
-            <div className="flex items-center gap-2.5"><CheckCircle2 size={14} className="text-emerald-500 shrink-0" /><span className="text-[13px] text-zinc-600">Бесплатный выезд для осмотра</span></div>
-            <div className="flex items-center gap-2.5"><CheckCircle2 size={14} className="text-emerald-500 shrink-0" /><span className="text-[13px] text-zinc-600">Фиксированная стоимость</span></div>
-            <div className="flex items-center gap-2.5"><CheckCircle2 size={14} className="text-emerald-500 shrink-0" /><span className="text-[13px] text-zinc-600">Гарантия до 12 месяцев</span></div>
+            {(DOMAIN_PERKS[service.domain] || DOMAIN_PERKS.default).map((perk) => (
+              <div key={perk} className="flex items-center gap-2.5"><CheckCircle2 size={14} className="text-emerald-500 shrink-0" /><span className="text-[13px] text-zinc-600">{perk}</span></div>
+            ))}
           </div>
         </div>
         <div className="sticky bottom-0 bg-white border-t border-zinc-100 p-4 space-y-2">
@@ -369,9 +396,9 @@ export default function DomainGrid() {
   useEffect(() => {
     fetch('/api/services')
       .then(r => r.json())
-      .then((data: any[]) => {
+      .then((data: RawService[]) => {
         if (Array.isArray(data) && data.length > 0) {
-          const mapped: OrderServiceItem[] = data.map((s: any) => ({
+          const mapped: OrderServiceItem[] = data.map((s) => ({
             name: s.name || s.label || '',
             desc: s.desc || s.description || '',
             price: String(s.price || '0'),
@@ -408,14 +435,14 @@ export default function DomainGrid() {
         for (const cat of GARDEN_CATEGORIES) {
           for (const s of cat.services) emojiByName.set(s.name, cat.emoji);
         }
-        setGarden(list.map((s: any) => ({
+        setGarden(list.map((s: RawService) => ({
           name: s.name || '',
           desc: s.desc || '',
           price: String(s.price || '0'),
           domain: 'garden',
           brand: 'BroGarden',
           color: '#16A34A',
-          icon: emojiByName.get(s.name) || '🌿',
+          icon: emojiByName.get(s.name || '') || '🌿',
           time: s.time || '1 ч',
           image: s.image || '/hero/garden-hero.svg',
         })));
@@ -475,21 +502,21 @@ export default function DomainGrid() {
       <Header />
       <SmartSearch query={query} onQueryChange={setQuery} onMasterAdClick={(ad) => setSelectedService(adToOrderItem(ad))} />
 
-      <main className="max-w-7xl mx-auto px-4 md:px-6 pb-28">
+      <main className="max-w-[1600px] mx-auto px-2 md:px-3 pb-28">
 
         {/* Дата, время и смена города — под каруселью подсказок */}
         <CityMetaLine />
 
         {/* Category Grid — карточки 6 брендов (8pt-сетка: gap 12/16, паддинг 16/20) */}
-        <section className="mb-8">
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
+        <section className="mb-3 md:mb-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-1.5 md:gap-2">
             {categories.map((card) => (
               card.image ? (
                 /* Фото-карточка: снимок на всё окно, описание поверх (правится в админке) */
                 <Link
                   key={card.id}
                   href={`/services/${card.id}`}
-                  className="group relative flex flex-col rounded-[20px] md:rounded-[24px] border border-white/50 shadow-sm overflow-hidden transition-all duration-300 hover:shadow-xl hover:scale-[1.02] active:scale-[0.97] cursor-pointer aspect-square"
+                  className="group relative flex flex-col rounded-[16px] border border-white/50 shadow-sm overflow-hidden transition-all duration-300 hover:shadow-xl hover:z-10 hover:scale-[1.02] active:scale-[0.97] cursor-pointer aspect-square"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -524,7 +551,7 @@ export default function DomainGrid() {
                 <Link
                   key={card.id}
                   href={`/services/${card.id}`}
-                  className="group relative block aspect-square rounded-[20px] md:rounded-[24px] border border-white/50 shadow-sm overflow-hidden transition-all duration-300 hover:shadow-xl hover:scale-[1.02] active:scale-[0.97] cursor-pointer"
+                  className="group relative block aspect-square rounded-[16px] border border-white/50 shadow-sm overflow-hidden transition-all duration-300 hover:shadow-xl hover:z-10 hover:scale-[1.02] active:scale-[0.97] cursor-pointer"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -539,7 +566,7 @@ export default function DomainGrid() {
                 <Link
                   key={card.id}
                   href={`/services/${card.id}`}
-                  className="group relative col-span-2 flex min-h-[190px] overflow-hidden rounded-[20px] md:col-span-1 md:min-h-[220px] md:rounded-[24px] border border-white/50 shadow-sm transition-all duration-300 hover:shadow-xl hover:scale-[1.02] active:scale-[0.97] cursor-pointer"
+                  className="group relative col-span-2 flex min-h-[190px] overflow-hidden rounded-[16px] md:col-span-1 md:min-h-[220px] border border-white/50 shadow-sm transition-all duration-300 hover:shadow-xl hover:z-10 hover:scale-[1.02] active:scale-[0.97] cursor-pointer"
                   style={{ background: `linear-gradient(160deg, #fff 45%, ${card.bg})` }}
                 >
                   <span
@@ -591,7 +618,7 @@ export default function DomainGrid() {
               <Link
                 key={card.id}
                 href={`/services/${card.id}`}
-                className="group relative flex flex-col p-4 md:p-5 rounded-[20px] md:rounded-[24px] border border-white/50 shadow-sm overflow-hidden transition-all duration-300 hover:shadow-xl hover:scale-[1.02] active:scale-[0.97] cursor-pointer"
+                className="group relative flex flex-col p-4 md:p-5 rounded-[16px] border border-white/50 shadow-sm overflow-hidden transition-all duration-300 hover:shadow-xl hover:z-10 hover:scale-[1.02] active:scale-[0.97] cursor-pointer"
                 style={{ background: `linear-gradient(160deg, #fff 45%, ${card.bg})` }}
               >
                 {/* Цветовое пятно бренда в углу */}
@@ -642,9 +669,9 @@ export default function DomainGrid() {
         </section>
 
         {/* Реклама под 6 сайтами — 4 отдельные карточки в общем стеклянном окне (как «Как это работает») */}
-        <section className="mb-8">
+        <section className="mb-3 md:mb-4">
           <div className="rounded-[24px] bg-white/60 backdrop-blur-md border border-white/20 shadow-sm p-2.5 md:p-3">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5 md:gap-2">
               {TRUST_ITEMS.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -669,15 +696,8 @@ export default function DomainGrid() {
         </section>
 
         {/* All Services */}
-        <section id="catalog" className="mb-8 scroll-mt-24">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-xl bg-zinc-900 flex items-center justify-center shadow-lg shrink-0">
-              <Sparkles size={20} className="text-white" />
-            </div>
-            <div className="flex-1">
-              <h2 className="text-xl font-extrabold text-zinc-900">Все услуги BroVerse</h2>
-            </div>
-          </div>
+        <section id="catalog" className="mb-3 md:mb-4 scroll-mt-24">
+          <h2 className="text-lg font-extrabold text-zinc-900 mb-4">Все услуги BroVerse</h2>
 
           {/* Filter pills */}
           <div className="flex gap-2 overflow-x-auto pb-1 mb-4 scrollbar-hide">
@@ -718,13 +738,13 @@ export default function DomainGrid() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-1.5 md:gap-2">
             {filteredServices.map((service) => (
               <button
                 key={`${service.isMaster ? 'm' : 'c'}-${service.adId || service.name}`}
                 type="button"
                 onClick={() => setDetailService(service)}
-                className="group relative text-left rounded-[20px] md:rounded-[24px] border border-white/20 overflow-hidden hover:shadow-xl hover:-translate-y-1 transition-all duration-300 bg-white/80 backdrop-blur-md"
+                className="group relative text-left rounded-[16px] border border-white/20 overflow-hidden hover:shadow-xl hover:-translate-y-1 transition-all duration-300 bg-white/80 backdrop-blur-md"
               >
                 {/* У карточек мастеров фото крупнее (4/3) — работы видно лучше */}
                 <div className={`relative overflow-hidden bg-zinc-100 ${service.isMaster ? 'aspect-[4/3]' : 'aspect-[16/10]'}`}>
@@ -744,7 +764,7 @@ export default function DomainGrid() {
                     <span className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-sm text-[11px] font-semibold text-white">{service.time}</span>
                   )}
                 </div>
-                <div className="p-3.5 md:p-4">
+                <div className="p-3">
                   <p className="text-sm font-semibold text-zinc-900 group-hover:text-zinc-950 transition-colors leading-snug line-clamp-1">{service.name}</p>
                   <p className="text-xs text-zinc-500 mt-1 line-clamp-1">{service.desc}</p>
                   {service.isMaster && service.masterName && (
@@ -795,10 +815,10 @@ export default function DomainGrid() {
         </section>
 
         {/* How it works — шапка и 4 карточки в общем стеклянном окне */}
-        <section className="mb-8">
+        <section className="mb-3 md:mb-4">
           <div className="rounded-[24px] bg-white/60 backdrop-blur-md border border-white/20 shadow-sm p-2.5 md:p-3">
             {/* Шапка в оформлении карточки */}
-            <div className="rounded-[16px] bg-white/90 border border-zinc-100 shadow-sm px-4 py-3 flex items-center gap-3 mb-2.5">
+            <div className="rounded-[16px] bg-white/90 border border-zinc-100 shadow-sm px-4 py-3 flex items-center gap-3 mb-1.5">
               <div className="w-9 h-9 rounded-lg bg-zinc-900 flex items-center justify-center shrink-0">
                 <Sparkles size={16} className="text-white" />
               </div>
@@ -807,7 +827,7 @@ export default function DomainGrid() {
                 <p className="text-[12px] text-zinc-500 mt-0.5">Опишите задачу — остальное возьмём на себя</p>
               </div>
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5 md:gap-2">
               {HOW_IT_WORKS.map((step) => (
                 <div
                   key={step.num}
@@ -836,7 +856,7 @@ export default function DomainGrid() {
         </section>
 
         {/* CTA */}
-        <section className="mb-8">
+        <section className="mb-3 md:mb-4">
           <div className="relative overflow-hidden rounded-[24px] bg-white/80 backdrop-blur-md border border-white/20 shadow-sm p-8 md:p-10 text-center">
             <div className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full bg-[#4285F4]/20 blur-3xl" />
             <div className="pointer-events-none absolute -bottom-12 -left-12 h-40 w-40 rounded-full bg-[#34A853]/20 blur-3xl" />
@@ -854,7 +874,7 @@ export default function DomainGrid() {
         </section>
 
         {/* Стать мастером */}
-        <section className="mb-8">
+        <section className="mb-3 md:mb-4">
           <Link href="/master" className="block group">
             <div className="rounded-[24px] bg-gradient-to-br from-[#18181b] to-[#2a2a2e] p-6 md:p-8 text-center shadow-sm transition-transform active:scale-[0.99]">
               <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 mb-2">Мастерам</p>

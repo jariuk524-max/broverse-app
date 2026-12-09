@@ -5,6 +5,7 @@ import { Check, ChevronDown, MapPin } from 'lucide-react';
 import { useRegions } from '@/lib/use-regions';
 import { useCityId } from '@/lib/city';
 import { regionTimezone, type Weather } from '@/lib/weather';
+import { useHydrated } from '@/lib/use-hydrated';
 
 /**
  * Компактный блок «город · время · погода» на главной — в едином стеклянном
@@ -21,10 +22,16 @@ export default function CityWidget() {
   const pickerRef = useRef<HTMLDivElement>(null);
   // Часы/дата считаются на клиенте — до гидратации рисуем заглушку,
   // чтобы SSR и первый клиентский рендер совпадали (React #418)
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
+  const mounted = useHydrated();
 
   const region = regions.find((r) => r.id === cityId) || regions[0];
+
+  // Смена города — индикатор погоды снова «загрузка» (adjust-state, без эффекта)
+  const [prevRegionForW, setPrevRegionForW] = useState(region?.id);
+  if (region?.id !== prevRegionForW) {
+    setPrevRegionForW(region?.id);
+    setWState('load');
+  }
 
   // Тикающие часы — раз в 15 секунд (дата и время берутся в таймзоне города)
   useEffect(() => {
@@ -42,11 +49,10 @@ export default function CityWidget() {
     return () => document.removeEventListener('mousedown', onDoc);
   }, [pickerOpen]);
 
-  // Погода и таймзона выбранного города
+  // Погода и таймзона выбранного города (индикатор «загрузка» выставляет adjust-state выше)
   useEffect(() => {
     if (!region) return;
     let alive = true;
-    setWState('load');
     fetch(`/api/weather?lat=${region.lat}&lng=${region.lng}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {

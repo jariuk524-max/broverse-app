@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2, XCircle, Pencil, Save, RotateCcw, Loader2, Upload, ArrowLeft,
@@ -10,7 +11,7 @@ import {
   GraduationCap, Lightbulb, MapPin, TriangleAlert, Scale, Contact,
 } from 'lucide-react';
 import {
-  listServiceRequests, getRequestSnapshot,
+  listServiceRequests, getRequestSnapshot, isRealOrder, isMasterAnketa,
   STATUS_LABEL, orderPayPrice, type ServiceRequest, type RequestStatus,
 } from '@/lib/requests';
 import { unlockDirectionForMaster } from '@/lib/admin/unlock';
@@ -82,26 +83,26 @@ const TAB_GROUPS: { label: string; ids: TabId[] }[] = [
 
 /** Короткое описание каждого раздела — показывается под навигацией */
 const TAB_DESC: Record<TabId, string> = {
-  overview: 'Быстрая сводка проекта и переходы во все разделы',
-  orders: 'Заявки со всех 6 сайтов: принять, отклонить, статусы и контакты',
-  map: 'Все текущие заказы на карте: кто взял в работу, сумма и контакты',
-  chat: 'Единые треды: сотрудники, клиенты, мастера и поддержка',
-  tasks: 'Задачи и поручения мастерам, их статусы',
-  promos: 'Рекламные акции-плашки на карте заказов мастеров',
-  finance: 'Финансы проекта',
-  masters: 'Анкеты и услуги мастеров: модерация и публикация',
-  feedback: 'Отзывы клиентов всех сайтов',
-  catalog: 'Услуги каталога: описания, цены, фото, добавление и удаление',
-  mirror: 'Как сайт видит клиент: порядок услуг и контент главной',
-  hints: 'Карусель подсказок под поиском: подпись, запрос и фото чипа',
-  lessons: 'Уроки обучения мастеров: правила, тесты и фото — редактируются здесь',
+  overview: 'Ключевые цифры за сегодня, очередь заявок и быстрый переход в любой раздел',
+  orders: 'Все заявки с сайтов: карта и список, решение по каждой, контакты клиента и чат по заказу',
+  map: 'Мастера на смене и их заказы: статус, сумма, опоздания и связь «мастер — заказ»; сюда попадают одобренные заявки',
+  chat: 'Переписка в одном окне: сотрудники, клиенты, мастера и поддержка — история сохраняется',
+  tasks: 'Поручения мастерам: назначить задачу, отследить статус и отметить выполнение',
+  promos: 'Акции-плашки в ленте мастеров: текст, кнопка, аудитория и сроки показа',
+  finance: 'Выручка по заявкам, средний чек, динамика по дням и выгрузка в CSV',
+  masters: 'Анкеты и услуги мастеров: проверка, одобрение и публикация в каталоге',
+  feedback: 'Отзывы клиентов: оценка, комментарий, статус решения и контакты для связи',
+  catalog: 'Услуги шести сайтов: описания, цены, фото, добавление и скрытие позиций',
+  mirror: 'Как сайт выглядит у клиента: порядок услуг, карточки главной и живой предпросмотр',
+  hints: 'Подсказки под поиском: подпись, поисковый запрос и фото на чипе карусели',
+  lessons: 'Обучение мастеров: правила, тесты и фотоуроки — правятся здесь и сразу видны в кабинете',
   regions: 'Где работает BroVerse: включение и отключение городов и регионов',
-  audit: 'История действий всех сотрудников',
-  team: 'Кабинеты сотрудников: доступы, роли, пароли, чаты',
-  links: 'Ссылки на проект без заглушки — вход по коду 0021',
-  contracts: 'Договоры Оператора и реестр подписей (доказательная база)',
-  clients: 'Профили клиентов: договоры, переписка для споров и изменения ФИО через поддержку',
-  lawyers: 'Три договора Оператора: чтение и копирование каждого по отдельности',
+  audit: 'Журнал действий: кто и когда менял заявки, кабинеты и контент — без удаления записей',
+  team: 'Кабинеты сотрудников: доступы, роли, пароли и порядок на главной хаба',
+  links: 'Личные ссылки на проект: сайты и кабинеты открываются без заглушки',
+  contracts: 'Договоры Оператора и реестр подписей — подтверждения для споров',
+  clients: 'Карточки клиентов: договоры, переписка по спорам и история смены ФИО',
+  lawyers: 'Полные тексты трёх договоров Оператора с копированием для юриста',
 };
 
 /** Название вкладки: для сотрудника первый раздел — «Мой кабинет» */
@@ -250,10 +251,14 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
   useEffect(() => {
     const fromUrl = new URLSearchParams(window.location.search).get('c')?.trim().toLowerCase() || '';
     const c = cabinet || (/^[a-z0-9][a-z0-9-]{1,38}$/.test(fromUrl) ? fromUrl : '');
-    if (c) {
+    if (!c) return;
+    // Логин из URL/пропса кабинета: чтение URL только на клиенте, setState —
+    // отложенным таймером, чтобы не каскадировать рендер в теле эффекта
+    const t = window.setTimeout(() => {
       setCabinetLink(c);
       setLogin(c);
-    }
+    }, 0);
+    return () => window.clearTimeout(t);
   }, [cabinet]);
 
   useEffect(() => {
@@ -566,12 +571,12 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
             Сейчас вы вошли как {session.display_name || session.login}.
           </p>
           <div className="space-y-2">
-            <a
+            <Link
               href="/admin"
               className="block w-full py-3 rounded-2xl bg-zinc-900 text-white text-sm font-bold active:scale-[0.98] transition-transform"
             >
               Перейти в мой кабинет
-            </a>
+            </Link>
             <button
               type="button"
               onClick={logout}
@@ -707,7 +712,7 @@ export default function AdminPage({ cabinet, chief = false }: { cabinet?: string
               setTab('chat');
             }}
           />
-        ) : tab === 'overview' ? (chief ? <OverviewTab session={session} onOpenTab={setTab} /> : <MyCabinetTab session={session} onOpenTab={setTab} onAskLocked={setLockedTab} onEditProfile={() => setShowProfile(true)} onOpenSupport={() => setSupportOpen(true)} chief={chief} />        ) : tab === 'orders' ? <OrdersTab session={session} /> : tab === 'map' ? <OrdersMap chief={chief} /> : tab === 'chat' ? <ChatTab session={session} /> : tab === 'tasks' ? <TasksTab /> : tab === 'promos' ? <PromosTab /> : tab === 'finance' ? <FinanceTab /> : tab === 'masters' ? <MastersTab /> : tab === 'feedback' ? <FeedbackTab /> : tab === 'catalog' ? <CatalogTab /> : tab === 'mirror' ? <MirrorTab /> : tab === 'hints' ? <HintsTab /> : tab === 'lessons' ? <LessonsTab /> : tab === 'regions' ? <RegionsTab /> : tab === 'team' ? <TeamTab session={session} /> : tab === 'links' ? <LinksTab /> : tab === 'contracts' ? <ContractsTab /> : tab === 'clients' ? <ClientsTab /> : tab === 'lawyers' ? <LawyersTab /> : <AuditTab />}
+        ) : tab === 'overview' ? (chief ? <OverviewTab session={session} onOpenTab={setTab} /> : <MyCabinetTab session={session} onOpenTab={setTab} onAskLocked={setLockedTab} onEditProfile={() => setShowProfile(true)} onOpenSupport={() => setSupportOpen(true)} chief={chief} />        ) : tab === 'orders' ? <OrdersTab session={session} onOpenTab={setTab} /> : tab === 'map' ? <OrdersMap chief={chief} /> : tab === 'chat' ? <ChatTab session={session} /> : tab === 'tasks' ? <TasksTab /> : tab === 'promos' ? <PromosTab /> : tab === 'finance' ? <FinanceTab /> : tab === 'masters' ? <MastersTab /> : tab === 'feedback' ? <FeedbackTab /> : tab === 'catalog' ? <CatalogTab /> : tab === 'mirror' ? <MirrorTab /> : tab === 'hints' ? <HintsTab /> : tab === 'lessons' ? <LessonsTab /> : tab === 'regions' ? <RegionsTab /> : tab === 'team' ? <TeamTab session={session} /> : tab === 'links' ? <LinksTab /> : tab === 'contracts' ? <ContractsTab /> : tab === 'clients' ? <ClientsTab /> : tab === 'lawyers' ? <LawyersTab /> : <AuditTab />}
       </main>
 
       <SupportChat open={supportOpen} onClose={() => setSupportOpen(false)} session={session} />
@@ -743,7 +748,7 @@ function statusFiltersFor(session: Session): { id: 'all' | RequestStatus; label:
   return filters;
 }
 
-function OrdersTab({ session }: { session: Session }) {
+function OrdersTab({ session, onOpenTab }: { session: Session; onOpenTab?: (id: TabId) => void }) {
   const [orders, setOrders] = useState<ServiceRequest[] | null>(null);
   const [filter, setFilter] = useState<'all' | RequestStatus>('all');
   const [domainFilter, setDomainFilter] = useState<string>('all');
@@ -754,6 +759,8 @@ function OrdersTab({ session }: { session: Session }) {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [view, setView] = useState<'map' | 'list'>('map');
+  // Одобрение: подсказка, что заявка ушла на карту мастеров (ссылка на вкладку «Карта»)
+  const [approvedHint, setApprovedHint] = useState<string | null>(null);
   // Чат по заявке: руководитель видит переписку клиент↔мастер (order_chats.json)
   const [chatFor, setChatFor] = useState<string | null>(null);
   const [chatMsgs, setChatMsgs] = useState<{ id: string; from: string; text: string; at: string }[] | null>(null);
@@ -764,12 +771,16 @@ function OrdersTab({ session }: { session: Session }) {
   const [seen, setSeen] = useState<Record<string, number>>({});
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(seenKey);
-      setSeen(raw ? (JSON.parse(raw) as Record<string, number>) : {});
-    } catch {
-      setSeen({});
-    }
+    // localStorage читаем только на клиенте — загрузку откладываем таймером
+    const t = window.setTimeout(() => {
+      try {
+        const raw = localStorage.getItem(seenKey);
+        setSeen(raw ? (JSON.parse(raw) as Record<string, number>) : {});
+      } catch {
+        setSeen({});
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
   }, [seenKey]);
 
   const markSeen = (id: string) => {
@@ -804,7 +815,7 @@ function OrdersTab({ session }: { session: Session }) {
     setOrders(await listServiceRequests());
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { queueMicrotask(load); }, [load]);
 
   useEffect(() => {
     const id = setInterval(() => { if (!document.hidden) load(); }, 30000);
@@ -831,6 +842,7 @@ function OrdersTab({ session }: { session: Session }) {
     if (action === 'approved' && meta?.unlock_direction && meta.master_id) {
       await unlockDirectionForMaster(meta.master_id, meta.unlock_direction, meta.master_name);
     }
+    if (action === 'approved') setApprovedHint(o.service_name || 'Заявка');
     await load();
     setBusyId(null);
   };
@@ -859,6 +871,7 @@ function OrdersTab({ session }: { session: Session }) {
     }
     setSelected(new Set());
     setSelectMode(false);
+    if (action === 'approved') setApprovedHint(`${targets.length} заявок`);
     await load();
     setBulkBusy(false);
   };
@@ -876,7 +889,8 @@ function OrdersTab({ session }: { session: Session }) {
 
   const visible = useMemo(() => {
     if (!orders) return [];
-    let list = orders;
+    // Только клиентские заказы — анкеты мастеров модерируются в «Мастера»
+    let list = orders.filter(isRealOrder);
     if (filter !== 'all') list = list.filter((o) => o.status === filter);
     if (domainFilter !== 'all') list = list.filter((o) => orderDomain(o) === domainFilter);
     if (period !== 'all') {
@@ -913,14 +927,14 @@ function OrdersTab({ session }: { session: Session }) {
   );
 
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: orders?.length || 0 };
-    (orders || []).forEach((o) => { c[o.status] = (c[o.status] || 0) + 1; });
+    const c: Record<string, number> = { all: 0 };
+    (orders || []).filter(isRealOrder).forEach((o) => { c.all += 1; c[o.status] = (c[o.status] || 0) + 1; });
     return c;
   }, [orders]);
 
   const domains = useMemo(() => {
     const set = new Set<string>();
-    (orders || []).forEach((o) => set.add(orderDomain(o)));
+    (orders || []).filter(isRealOrder).forEach((o) => set.add(orderDomain(o)));
     return Array.from(set).sort();
   }, [orders]);
 
@@ -932,6 +946,29 @@ function OrdersTab({ session }: { session: Session }) {
 
   return (
     <div className="font-sans pb-24">
+      {approvedHint && (
+        <div className="mb-3 flex items-center gap-2 rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5">
+          <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+          <p className="flex-1 min-w-0 text-[11.5px] text-emerald-900 font-semibold leading-snug">
+            «{approvedHint}» {approvedHint.endsWith('заявок') ? 'одобрены' : 'одобрена'} — заявка ушла на карту мастеров.
+          </p>
+          <button
+            type="button"
+            onClick={() => { setApprovedHint(null); onOpenTab?.('map'); }}
+            className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold active:scale-95 transition-transform"
+          >
+            Открыть карту
+          </button>
+          <button
+            type="button"
+            onClick={() => setApprovedHint(null)}
+            aria-label="Скрыть подсказку"
+            className="shrink-0 p-1 rounded-full text-emerald-700 active:scale-90 transition-transform"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
       {/* Переключатель Карта / Список */}
       <div className="flex gap-1.5 mb-3 p-1 bg-zinc-100 rounded-2xl">
         {([['map', 'Карта', MapPin], ['list', 'Список', ListTodo]] as const).map(([id, label, Icon]) => (
@@ -1266,12 +1303,12 @@ function MastersTab() {
         const data = await res.json();
         if (Array.isArray(data)) setList(data);
       }
-      setAnkety(reqs.filter((r) => r.service_name === 'Анкета мастера'));
+      setAnkety(reqs.filter(isMasterAnketa));
     } catch {}
     setLoading(false);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { queueMicrotask(load); }, [load]);
 
   // Зарегистрированные мастера без единой одобренной услуги — их не видно в «Наши мастера» хаба
   const withoutApproved = useMemo(() => {
@@ -1439,12 +1476,28 @@ function FeedbackTab() {
     setOrders(await listServiceRequests());
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { queueMicrotask(load); }, [load]);
 
   const withFeedback = useMemo(
     () => (orders || []).filter((o) => o.metadata?.feedback),
     [orders]
   );
+
+  const toggleResolved = async (o: ServiceRequest) => {
+    const fb = o.metadata?.feedback;
+    if (!fb) return;
+    setBusyId(o.id);
+    try {
+      await fetch('/api/admin/requests', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: o.id, section: 'feedback', feedback_resolved: !fb.resolved }),
+      });
+      await load();
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   if (!orders) {
     return <div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-zinc-600" /></div>;
@@ -1460,8 +1513,15 @@ function FeedbackTab() {
     );
   }
 
+  const openCount = withFeedback.filter((o) => !o.metadata?.feedback?.resolved).length;
+
   return (
     <div className="space-y-3">
+      {openCount > 0 && (
+        <p className="text-[11px] text-zinc-500 px-1">
+          Без ответа: {openCount} из {withFeedback.length}. Отметьте «решено» после работы с клиентом.
+        </p>
+      )}
       {withFeedback.map((o) => {
         const fb = o.metadata!.feedback!;
         return (
@@ -1471,9 +1531,21 @@ function FeedbackTab() {
                 <p className="text-[13px] font-bold text-zinc-900 leading-tight">{o.service_name}</p>
                 <p className="text-[11px] text-zinc-600 mt-0.5">
                   {new Date(fb.created_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}
-                  {o.metadata?.domain ? ` · ${o.metadata.domain}` : ''}
+                  {o.metadata?.domain ? ` · ${DOMAIN_LABEL[o.metadata.domain] || o.metadata.domain}` : ''}
                 </p>
               </div>
+              <button
+                type="button"
+                disabled={busyId === o.id}
+                onClick={() => toggleResolved(o)}
+                className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50 ${
+                  fb.resolved
+                    ? 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                    : 'bg-zinc-900 text-white hover:bg-zinc-800'
+                }`}
+              >
+                {busyId === o.id ? '…' : fb.resolved ? 'Вернуть в работу' : 'Отметить решённым'}
+              </button>
             </div>
 
             <div className="mb-2">
@@ -1521,7 +1593,7 @@ function CatalogTab() {
     if (res.ok) setData(await res.json());
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { queueMicrotask(load); }, [load]);
 
   const services = data?.domains?.[domain] || [];
   const edits = data?.edits?.[domain] || {};
@@ -1582,7 +1654,6 @@ function CatalogTab() {
   }
 
   const ordered = applyServiceOrder(services, edits['__order__']?.order);
-  let lastCategory = '';
 
   return (
     <div>
@@ -1608,15 +1679,15 @@ function CatalogTab() {
       </p>
 
       <div className="space-y-2.5">
-        {ordered.map((s) => {
+        {ordered.map((s, i) => {
           const isEdited = !!edits[s.name];
           const isEditing = editing === s.name;
           const current = { ...s, ...(edits[s.name] || {}) };
 
-          const header = s.category !== lastCategory ? (
+          // Заголовок категории — только перед первым элементом новой группы
+          const header = s.category !== (i > 0 ? ordered[i - 1].category : '') ? (
             <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 px-1 pt-2">{s.category}</p>
           ) : null;
-          lastCategory = s.category;
 
           return (
             <div key={s.name}>
@@ -1731,6 +1802,8 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   password_setup: 'Создал пароль',
   password_change: 'Сменил пароль',
   order_status: 'Изменил статус заявки',
+  feedback_resolve: 'Отметил отзыв решённым',
+  profile_change_request: 'Клиент запросил смену ФИО',
   catalog_edit: 'Правка каталога',
   catalog_revert: 'Сброс правки каталога',
   master_service_review: 'Модерация услуги мастера',
@@ -1788,6 +1861,9 @@ function auditDiff(e: AuditEntry): string {
 
 function AuditTab() {
   const [entries, setEntries] = useState<AuditEntry[] | null>(null);
+  const [actor, setActor] = useState('all');
+  const [action, setAction] = useState('all');
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     fetch('/api/admin/audit')
@@ -1808,37 +1884,87 @@ function AuditTab() {
     );
   }
 
+  const actors = Array.from(new Set(entries.map((e) => e.actor_login))).sort();
+  const actions = Array.from(new Set(entries.map((e) => e.action)))
+    .sort()
+    .map((a) => ({ id: a, label: AUDIT_ACTION_LABEL[a] || a }));
+
+  const filtered = entries.filter((e) => {
+    if (actor !== 'all' && e.actor_login !== actor) return false;
+    if (action !== 'all' && e.action !== action) return false;
+    const q = query.trim().toLowerCase();
+    if (q) {
+      const hay = [e.actor_name, e.actor_login, e.entity_label, AUDIT_ACTION_LABEL[e.action] || e.action, auditDiff(e)]
+        .join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
   return (
     <div>
       <p className="text-[11px] text-zinc-600 mb-3 px-1">
         Журнал действий — кто и когда принял решение. Записи хранятся без возможности удаления.
       </p>
-      <div className="space-y-2">
-        {entries.map((e) => (
-          <div key={e.id} className="bg-white rounded-[16px] p-3.5 shadow-sm flex gap-3">
-            <div className="w-8 h-8 rounded-full bg-zinc-900 flex items-center justify-center shrink-0 mt-0.5">
-              <span className="text-[10px] font-black text-white">
-                {(e.actor_name || e.actor_login || '?').slice(0, 1).toUpperCase()}
-              </span>
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-baseline gap-1.5 flex-wrap">
-                <span className="text-[12px] font-bold text-zinc-900">{e.actor_name || e.actor_login}</span>
-                <span className="text-[10px] text-zinc-600">
-                  {new Date(e.created_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}
+
+      <div className="space-y-2 mb-3">
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Поиск: сотрудник, заявка, действие…"
+          className={INPUT}
+        />
+        <div className="flex gap-1.5">
+          <select value={actor} onChange={(e) => setActor(e.target.value)} className={`${INPUT} flex-1`}>
+            <option value="all">Все сотрудники</option>
+            {actors.map((a) => <option key={a} value={a}>@{a}</option>)}
+          </select>
+          <select value={action} onChange={(e) => setAction(e.target.value)} className={`${INPUT} flex-1`}>
+            <option value="all">Все действия</option>
+            {actions.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+          </select>
+        </div>
+        {(actor !== 'all' || action !== 'all' || query) && (
+          <button
+            type="button"
+            onClick={() => { setActor('all'); setAction('all'); setQuery(''); }}
+            className="text-[11px] font-semibold text-zinc-400 active:text-zinc-600"
+          >
+            Сбросить фильтры
+          </button>
+        )}
+      </div>
+
+      {filtered.length === 0 ? (
+        <p className="text-[12px] text-zinc-600 px-1">Под фильтр ничего не попало.</p>
+      ) : (
+        <div className="space-y-2">
+          {filtered.map((e) => (
+            <div key={e.id} className="bg-white rounded-[16px] p-3.5 shadow-sm flex gap-3">
+              <div className="w-8 h-8 rounded-full bg-zinc-900 flex items-center justify-center shrink-0 mt-0.5">
+                <span className="text-[10px] font-black text-white">
+                  {(e.actor_name || e.actor_login || '?').slice(0, 1).toUpperCase()}
                 </span>
               </div>
-              <p className="text-[12px] text-zinc-700 mt-0.5">
-                {AUDIT_ACTION_LABEL[e.action] || e.action}
-                {e.entity_label ? <span className="text-zinc-500"> · {e.entity_label}</span> : null}
-              </p>
-              {auditDiff(e) && (
-                <p className="text-[11px] text-zinc-900 font-semibold mt-1 break-words">{auditDiff(e)}</p>
-              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline gap-1.5 flex-wrap">
+                  <span className="text-[12px] font-bold text-zinc-900">{e.actor_name || e.actor_login}</span>
+                  <span className="text-[10px] text-zinc-600">
+                    {new Date(e.created_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}
+                  </span>
+                </div>
+                <p className="text-[12px] text-zinc-700 mt-0.5">
+                  {AUDIT_ACTION_LABEL[e.action] || e.action}
+                  {e.entity_label ? <span className="text-zinc-500"> · {e.entity_label}</span> : null}
+                </p>
+                {auditDiff(e) && (
+                  <p className="text-[11px] text-zinc-900 font-semibold mt-1 break-words">{auditDiff(e)}</p>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -2037,6 +2163,8 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
   const [confirmDel, setConfirmDel] = useState<{ login: string; name: string } | null>(null);
   const [teamFilter, setTeamFilter] = useState<'all' | 'lead' | 'active'>('all');
   const [orderMode, setOrderMode] = useState(false);
+  // Снимок «недели назад» для статистики активности — считается один раз при монтировании
+  const [weekAgoSnap] = useState(() => Date.now() - 7 * 24 * 3600 * 1000);
 
   const load = useCallback(async () => {
     const [o, a, au, ad, lay] = await Promise.all([
@@ -2053,7 +2181,7 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
     setCabOrder(Array.isArray(lay?.order) ? lay.order.map(String) : []);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { queueMicrotask(load); }, [load]);
 
   useEffect(() => {
     const refreshLive = async () => {
@@ -2074,9 +2202,16 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVis); };
   }, []);
 
+  // Закрыли карточку — снимок сбрасываем в рендере (adjust-state), не каскадом из эффекта
+  const [prevOpenOrder, setPrevOpenOrder] = useState<string | null>(openOrder);
+  if (openOrder !== prevOpenOrder) {
+    setPrevOpenOrder(openOrder);
+    if (!openOrder) setOpenOrderSnap(null);
+  }
+
   // Живой снимок открытой заявки — карточка рисует статус клиента (к оплате, реквизиты, отказ мастера)
   useEffect(() => {
-    if (!openOrder) { setOpenOrderSnap(null); return; }
+    if (!openOrder) return;
     let alive = true;
     const tick = async () => {
       const s = await getRequestSnapshot(openOrder);
@@ -2087,26 +2222,28 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
     return () => { alive = false; clearInterval(t); };
   }, [openOrder]);
 
-  useEffect(() => {
-    if (!openCabinet) return;
-    setTitleDraft(admins?.find((x) => x.login === openCabinet)?.title || '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openCabinet]);
+  // Открыли кабинет — черновик должности заполняем в рендере (adjust-state)
+  const [prevCabinetForTitle, setPrevCabinetForTitle] = useState<string | null>(openCabinet);
+  if (openCabinet !== prevCabinetForTitle) {
+    setPrevCabinetForTitle(openCabinet);
+    if (openCabinet) setTitleDraft(admins?.find((x) => x.login === openCabinet)?.title || '');
+  }
 
   if (!orders || !admins || !entries || !ads) {
     return <div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-zinc-600" /></div>;
   }
 
   const todayKey = new Date().toDateString();
-  const todayCount = orders.filter((o) => new Date(o.created_at).toDateString() === todayKey).length;
+  const clientOrders = orders.filter(isRealOrder);
+  const todayCount = clientOrders.filter((o) => new Date(o.created_at).toDateString() === todayKey).length;
 
   const statusCounts: Record<string, number> = {};
-  for (const o of orders) statusCounts[o.status] = (statusCounts[o.status] || 0) + 1;
+  for (const o of clientOrders) statusCounts[o.status] = (statusCounts[o.status] || 0) + 1;
 
-  const ankety = orders.filter((o) => o.metadata?.domain === 'master');
+  const ankety = orders.filter(isMasterAnketa);
   const anketyPending = ankety.filter((o) => o.status === 'review' || o.status === 'new').length;
 
-  const feedbacks = orders
+  const feedbacks = clientOrders
     .map((o) => o.metadata?.feedback)
     .filter((f): f is NonNullable<typeof f> => !!f);
   const rated = feedbacks.filter((f) => typeof f.rating === 'number');
@@ -2115,7 +2252,7 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
     : '—';
   const unresolvedFb = feedbacks.filter((f) => !f.resolved).length;
 
-  const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
+  const weekAgo = weekAgoSnap;
   const workByLogin = new Map<string, { count: number; last: string; name: string }>();
   for (const e of entries) {
     if (new Date(e.created_at).getTime() < weekAgo) continue;
@@ -2180,7 +2317,7 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
   }
   const hubMasters = [...mastersMap.values()];
 
-  const weekAgoMs = Date.now() - 7 * 24 * 3600 * 1000;
+  const weekAgoMs = weekAgoSnap;
   const isActive = (a: { last_login_at: string | null }) =>
     !!a.last_login_at && Number.isFinite(Date.parse(a.last_login_at)) && Date.parse(a.last_login_at) > weekAgoMs;
   const activeCount = orderedAdmins.filter(isActive).length;
@@ -2590,7 +2727,7 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
         <Stat label="В очереди" value={queueCount} sub="ждут решения" onClick={() => setStatusList('queue')} />
         <Stat label="Одобрено" value={approvedCount} sub="прошли модерацию" onClick={() => setStatusList('approved')} />
         <Stat label="Отклонено" value={statusCounts.rejected || 0} sub="с причинами" onClick={() => setStatusList('rejected')} />
-        <Stat label="Сегодня / всего" value={`${todayCount} / ${orders.length}`} sub="новые заявки" onClick={() => setStatusList('all')} />
+        <Stat label="Сегодня / всего" value={`${todayCount} / ${clientOrders.length}`} sub="новые заявки" onClick={() => setStatusList('all')} />
       </div>
 
       <div className="bg-white rounded-[18px] p-4 shadow-sm">
@@ -2601,12 +2738,12 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
             onClick={() => setStatusList('all')}
             className="text-[10.5px] font-bold text-zinc-700 active:scale-95 transition-transform"
           >
-            Все {orders.length} →
+            Все {clientOrders.length} →
           </button>
         </div>
         {(() => {
-          const queue = orders.filter((o) => o.status === 'new' || o.status === 'review');
-          const rest = orders.filter((o) => o.status !== 'new' && o.status !== 'review');
+          const queue = clientOrders.filter((o) => o.status === 'new' || o.status === 'review');
+          const rest = clientOrders.filter((o) => o.status !== 'new' && o.status !== 'review');
           const rows = [...queue, ...rest].slice(0, 12);
           if (rows.length === 0) return <p className="text-[12px] text-zinc-600 py-1">Заявок пока нет.</p>;
           return (
@@ -2704,16 +2841,19 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
       <div className="bg-white rounded-[18px] p-4 shadow-sm">
         <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 mb-2">Заявки по статусам</p>
         <div className="flex flex-wrap gap-1.5">
-          {Object.keys(STATUS_LABEL).map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setStatusList(s as RequestStatus)}
-              className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-zinc-100 text-zinc-600 active:scale-95 transition-transform"
-            >
-              {STATUS_LABEL[s as RequestStatus]}: <span className="text-zinc-900">{statusCounts[s] || 0}</span>
-            </button>
-          ))}
+          {statusFiltersFor(session)
+            .map((f) => f.id)
+            .filter((id): id is RequestStatus => id !== 'all')
+            .map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setStatusList(s)}
+                className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-zinc-100 text-zinc-600 active:scale-95 transition-transform"
+              >
+                {STATUS_LABEL[s]}: <span className="text-zinc-900">{statusCounts[s] || 0}</span>
+              </button>
+            ))}
         </div>
       </div>
 
@@ -2761,7 +2901,7 @@ function OverviewTab({ session, onOpenTab }: { session: Session; onOpenTab: (id:
       />
 
       {statusList && (() => {
-        const rows = orders.filter((o) =>
+        const rows = clientOrders.filter((o) =>
           statusList === 'all'
             ? true
             : statusList === 'queue'
@@ -3285,7 +3425,7 @@ function TasksTab() {
     setAds([...masters.entries()].map(([id, name]) => ({ master: { id, name } })));
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { queueMicrotask(load); }, [load]);
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3360,7 +3500,6 @@ function TasksTab() {
           {ads.map((a) => (
             <option key={a.master.id} value={a.master.id}>{a.master.name}</option>
           ))}
-          {ads.length === 0 && <option value="master-1">Евгений (демо)</option>}
         </select>
         <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Заголовок задачи" className={INPUT} maxLength={200} />
         <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Что нужно сделать (необязательно)" rows={2} className={`${INPUT} resize-none`} maxLength={1000} />
@@ -3424,6 +3563,8 @@ function PromosTab() {
   const [promos, setPromos] = useState<AdminPromo[] | null>(null);
   const [masters, setMasters] = useState<{ id: string; name: string }[]>([]);
   const [editorOpen, setEditorOpen] = useState(false);
+  // Снимок времени для разметки «в эфире/запланировано/завершено» — при открытии вкладки
+  const [nowSnap] = useState(() => Date.now());
 
   const load = useCallback(async () => {
     const [p, a] = await Promise.all([
@@ -3439,7 +3580,7 @@ function PromosTab() {
     setMasters([...map.entries()].map(([id, name]) => ({ id, name })));
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { queueMicrotask(load); }, [load]);
 
   const remove = async (id: string) => {
     await fetch('/api/admin/promos', {
@@ -3454,7 +3595,7 @@ function PromosTab() {
     return <div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-zinc-600" /></div>;
   }
 
-  const now = Date.now();
+  const now = nowSnap;
   const live = promos.filter((p) => Date.parse(p.start_at) <= now && now <= Date.parse(p.end_at));
   const scheduled = promos.filter((p) => Date.parse(p.start_at) > now);
   const ended = promos.filter((p) => Date.parse(p.end_at) < now);
@@ -3599,7 +3740,7 @@ function MirrorTab() {
     if (res.ok) setData(await res.json());
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { queueMicrotask(load); }, [load]);
 
   // Галерея «Мои фото» BroWash (до 10) — Supabase browash-data.json
   const loadBrowash = useCallback(async () => {
@@ -3611,7 +3752,7 @@ function MirrorTab() {
     }
   }, []);
 
-  useEffect(() => { loadBrowash(); }, [loadBrowash]);
+  useEffect(() => { queueMicrotask(loadBrowash); }, [loadBrowash]);
 
   // Правки карточек 6 разделов главной клиента
   useEffect(() => {
@@ -4902,6 +5043,9 @@ function orderPrice(o: ServiceRequest): number {
 
 function FinanceTab() {
   const [orders, setOrders] = useState<ServiceRequest[] | null>(null);
+  const [period, setPeriod] = useState<'7' | '30' | 'all'>('30');
+  // Снимок «сегодня» для дневного ряда выручки — при открытии вкладки
+  const [nowTs] = useState(() => Date.now());
 
   useEffect(() => {
     listServiceRequests().then(setOrders).catch(() => setOrders([]));
@@ -4909,8 +5053,9 @@ function FinanceTab() {
 
   const csv = () => {
     if (!orders) return;
+    // CSV — только клиентские заказы (без анкет мастеров и служебных заявок)
     const rows = [['Дата', 'Услуга', 'Сайт', 'Статус', 'Цена', 'Телефон', 'Имя', 'Адрес']];
-    for (const o of orders) {
+    for (const o of orders.filter(isRealOrder)) {
       rows.push([
         new Date(o.created_at).toLocaleString('ru-RU'),
         o.service_name,
@@ -4935,16 +5080,28 @@ function FinanceTab() {
     return <div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-zinc-600" /></div>;
   }
 
-  const withPrice = orders.filter((o) => orderPrice(o) > 0);
+  const clientOnly = orders.filter(isRealOrder);
+  const periodStart = (() => {
+    if (period === 'all') return 0;
+    const d = new Date();
+    d.setDate(d.getDate() - Number(period));
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  })();
+  const scoped = clientOnly.filter((o) => new Date(o.created_at).getTime() >= periodStart);
+
+  const withPrice = scoped.filter((o) => orderPrice(o) > 0);
   const total = withPrice.reduce((s, o) => s + orderPrice(o), 0);
-  const doneList = withPrice.filter((o) => ['approved', 'accepted', 'completed'].includes(o.status));
+  const doneList = withPrice.filter((o) => ['awaiting_payment', 'completed'].includes(o.status));
   const doneSum = doneList.reduce((s, o) => s + orderPrice(o), 0);
+  const approvedList = withPrice.filter((o) => ['approved', 'accepted', 'awaiting_payment', 'completed'].includes(o.status));
+  const approvedSum = approvedList.reduce((s, o) => s + orderPrice(o), 0);
   const avg = withPrice.length ? Math.round(total / withPrice.length) : 0;
 
   // Непрерывный ряд дневной выручки (пустые дни = 0) — для биржевой кривой
   const daily = ((): DailyPoint[] => {
     const dayStart = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
-    const today = dayStart(Date.now());
+    const today = dayStart(nowTs);
     const defStart = new Date(today);
     defStart.setDate(defStart.getDate() - 29);
     let start = defStart.getTime();
@@ -4976,13 +5133,26 @@ function FinanceTab() {
 
   return (
     <div className="space-y-4">
+      <div className="flex gap-1.5 p-1 bg-zinc-100 rounded-2xl">
+        {([['7', '7 дней'], ['30', '30 дней'], ['all', 'Всё время']] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setPeriod(id)}
+            className={`flex-1 py-2 rounded-xl text-[12px] font-bold transition-colors ${period === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <FinanceChart daily={daily} />
 
       <div className="grid grid-cols-2 gap-2.5">
         <Stat label="Сумма по заявкам" value={`${total.toLocaleString('ru-RU')} ₽`} sub={`${withPrice.length} шт. с ценой`} />
         <Stat label="Средний чек" value={`${avg.toLocaleString('ru-RU')} ₽`} />
-        <Stat label="Принято к оплате" value={`${doneSum.toLocaleString('ru-RU')} ₽`} sub={`${doneList.length} одобрено/выполнено`} />
-        <Stat label="Всего заявок" value={orders.length} sub={`без цены: ${orders.length - withPrice.length}`} />
+        <Stat label="Одобрено к работе" value={`${approvedSum.toLocaleString('ru-RU')} ₽`} sub={`${approvedList.length} одобрено/в работе/выполнено`} />
+        <Stat label="К оплате и выполнено" value={`${doneSum.toLocaleString('ru-RU')} ₽`} sub={`${doneList.length} заказов`} />
       </div>
 
       <div className="bg-white rounded-[18px] p-4 shadow-sm">
@@ -4995,7 +5165,7 @@ function FinanceTab() {
               <span className="font-bold text-zinc-900">{v.sum.toLocaleString('ru-RU')} ₽</span>
             </div>
           ))}
-          {byDomain.size === 0 && <p className="text-[12px] text-zinc-600">Пока нет заявок с ценой</p>}
+          {byDomain.size === 0 && <p className="text-[12px] text-zinc-600">За период нет заявок с ценой</p>}
         </div>
       </div>
 
@@ -5004,7 +5174,7 @@ function FinanceTab() {
         onClick={csv}
         className="w-full py-3 rounded-2xl bg-white text-zinc-800 text-[13px] font-bold shadow-sm active:scale-[0.98] transition-transform flex items-center justify-center gap-1.5"
       >
-        <History size={14} /> Выгрузить все заявки в CSV
+        <History size={14} /> Выгрузить клиентские заявки в CSV
       </button>
 
       <p className="text-[10px] text-zinc-500 px-1">
@@ -5080,8 +5250,8 @@ function ChatPanel({ threadId, mySide = 'staff', peerLabel }: { threadId?: strin
   }, [threadId]);
 
   useEffect(() => {
-    load();
     const t = setInterval(load, 5000);
+    queueMicrotask(load);
     return () => clearInterval(t);
   }, [load]);
 
@@ -5307,6 +5477,12 @@ function ChatTab({ session }: { session: Session }) {
             {CHAT_KIND_LABEL[list?.find((c) => c.id === openId)?.kind || 'employee']}
           </span>
         </div>
+        {(list?.find((c) => c.id === openId)?.kind || '') === 'client' && (
+          <p className="text-[10.5px] text-zinc-500 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2 mb-2 leading-snug">
+            Клиент может быть не в сети — сообщение он увидит при следующем открытии чата
+            или в Telegram-боте. Ответ не теряется.
+          </p>
+        )}
         <ChatPanel threadId={openId} mySide="admin" peerLabel={openTitle} />
       </div>
     );
@@ -5501,7 +5677,7 @@ function TeamTab({ session }: { session: Session }) {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { queueMicrotask(load); }, [load]);
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();

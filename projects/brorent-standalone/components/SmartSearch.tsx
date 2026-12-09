@@ -99,7 +99,8 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
   const placeholderText = `Поиск в ${cityName}`;
 
   useEffect(() => {
-    setRecent(readRecent());
+    // Недавние запросы из localStorage читаем только на клиенте — отложенно
+    const t = window.setTimeout(() => setRecent(readRecent()), 0);
     fetch('/api/masters/ads')
       .then((r) => r.json())
       .then((data) => {
@@ -114,6 +115,7 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
         if (Array.isArray(data.chips) && data.chips.length > 0) setChips(data.chips);
       })
       .catch(() => {});
+    return () => window.clearTimeout(t);
   }, []);
 
   const results = useMemo(() => {
@@ -191,17 +193,23 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
     return list;
   }, [query, recent, chips, results, masterResults, domainResults]);
 
-  // Новый список — активной становится первая строка
-  useEffect(() => { setActiveIndex(0); }, [rows]);
+  // Новый список — активной становится первая строка (adjust-state, rows — useMemo)
+  const [prevRows, setPrevRows] = useState(rows);
+  if (rows !== prevRows) {
+    setPrevRows(rows);
+    setActiveIndex(0);
+  }
   // Запрос пришёл извне (виджет города, чип карусели) — открываем подсказки
   // и возвращаем фокус в строку поиска
   useEffect(() => {
     if (!query.trim()) return;
-    setIsOpen(true);
+    // Открытие подсказок откладываем таймером — setState не каскадирует из эффекта
+    const t = window.setTimeout(() => setIsOpen(true), 0);
     if (document.activeElement !== inputRef.current) {
       inputRef.current?.focus({ preventScroll: true });
       inputRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
+    return () => window.clearTimeout(t);
   }, [query]);
 
   // Подсвечиваемая строка всегда видима в списке
@@ -534,7 +542,7 @@ export default function SmartSearch({ query: externalQuery, onQueryChange, onMas
 
   return (
     <>
-    <div ref={containerRef} className="relative w-full max-w-2xl mx-auto mb-6 sm:mb-8 px-4 sm:px-0">
+    <div ref={containerRef} className="relative w-full max-w-2xl mx-auto mb-3 sm:mb-4 px-2 sm:px-0">
       <div
         className={`relative flex items-center gap-2 sm:gap-3 rounded-[24px] border-2 bg-white/70 backdrop-blur-xl px-3 sm:px-5 py-3 sm:py-4 shadow-lg border-white/60 transition-all ${
           isOpen ? 'border-zinc-400 shadow-xl' : 'border-zinc-200'

@@ -1,21 +1,27 @@
 'use client';
 
 import Link from 'next/link';
-import { ShieldAlert, Home, X } from 'lucide-react';
+import { ShieldAlert, Home, X, ChevronRight } from 'lucide-react';
 
 /**
  * Заглушка на время разработки (152-ФЗ): входы, собирающие персональные
  * данные, закрыты — данные не отправляются и не хранятся до запуска.
  * variant: 'page' — полноэкранная (страницы /chat, /master),
  *          'card' — внутри модалки (заявка, отзыв).
+ * hint — дополнительная строка-подсказка; cta — запасной выход
+ * (например, кабинет мастера), чтобы страница не была тупиком.
  */
 export default function DevStub({
   variant = 'page',
   title = 'Мы в разработке',
+  hint,
+  cta,
   onClose,
 }: {
   variant?: 'page' | 'card';
   title?: string;
+  hint?: string;
+  cta?: { href: string; label: string };
   onClose?: () => void;
 }) {
   const icon = <ShieldAlert size={variant === 'page' ? 34 : 26} className="text-zinc-400" />;
@@ -26,6 +32,7 @@ export default function DevStub({
         Проект BroVerse сейчас в стадии разработки и пока не работает —
         запустимся, когда всё будет готово.
       </p>
+      {hint && <p className="text-[13px] text-zinc-500 leading-relaxed mt-2">{hint}</p>}
       <p className="text-[13px] text-zinc-500 leading-relaxed mt-2">Спасибо за терпение.</p>
     </>
   );
@@ -62,9 +69,17 @@ export default function DevStub({
         {icon}
       </div>
       <div className="max-w-md">{body}</div>
+      {cta && (
+        <a
+          href={cta.href}
+          className="mt-7 inline-flex items-center gap-1.5 px-5 py-3 rounded-2xl bg-[#00BCD4] text-white text-[13px] font-bold active:scale-95 transition-transform"
+        >
+          {cta.label} <ChevronRight size={15} />
+        </a>
+      )}
       <Link
         href="/"
-        className="mt-7 inline-flex items-center gap-1.5 px-5 py-3 rounded-2xl bg-zinc-900 text-white text-[13px] font-bold active:scale-95 transition-transform"
+        className="mt-3 inline-flex items-center gap-1.5 px-5 py-3 rounded-2xl bg-zinc-900 text-white text-[13px] font-bold active:scale-95 transition-transform"
       >
         <Home size={15} /> На главную
       </Link>

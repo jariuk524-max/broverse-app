@@ -155,4 +155,11 @@ export type ClientOrder = {
   wait_pay_at: string | null;
   paid_at: string | null;
   feedback: OrderFeedback | null;
+  /** Текст, ушедший мастеру (metadata.comment) — «как отправлена» */
+  comment: string | null;
+  /** Фото клиента из заявки (dataURL, ≤6) */
+  photos: string[];
+  /** Реквизиты клиента в заявке (как их видит мастер) */
+  client_name: string;
+  client_phone: string;
 };

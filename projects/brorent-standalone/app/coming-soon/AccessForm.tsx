@@ -8,7 +8,10 @@ export default function AccessForm() {
   const [err, setErr] = useState(false);
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('denied')) setErr(true);
+    if (!new URLSearchParams(window.location.search).get('denied')) return;
+    // Флаг denied читаем из URL только на клиенте — показ ошибки откладываем таймером
+    const t = window.setTimeout(() => setErr(true), 0);
+    return () => window.clearTimeout(t);
   }, []);
 
   return (

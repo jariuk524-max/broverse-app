@@ -66,9 +66,6 @@ export default function RequestModal({
   const activeCityName = regions.find((r) => r.id === activeCity)?.name || regions[0]?.name || 'Москва';
   const setCityId = (id: string) => { setCityIdState(id); writeSavedCity(id); };
 
-  // 152-ФЗ: на время разработки вход закрыт заглушкой — данные не собираются
-  if (DATA_COLLECTION_LOCKED && !isDataUnlockedNow()) return <DevStub variant="card" onClose={onClose} title="Заявки временно закрыты" />;
-
   const handlePhotoClick = () => fileInputRef.current?.click();
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -115,6 +112,10 @@ export default function RequestModal({
       setError('Не удалось отправить заявку. Попробуйте ещё раз.');
     }
   }, [canSubmit, auth, brand, serviceName, domain, phone, address, photo, description, activeCityName, activeCity]);
+
+  // 152-ФЗ: на время разработки вход закрыт заглушкой — данные не собираются.
+  // Проверка — ПОСЛЕ всех хуков (порядок хуков не должен зависеть от ветвления).
+  if (DATA_COLLECTION_LOCKED && !isDataUnlockedNow()) return <DevStub variant="card" onClose={onClose} title="Заявки временно закрыты" />;
 
   // Гость без профиля: вместо формы — регистрация
   if (cab.loading) return <ClientGateLoading onClose={handleClose} />;

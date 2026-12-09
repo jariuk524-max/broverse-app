@@ -31,48 +31,62 @@ export default function ContractAccept({ type, subjectKey, checked, onChange, cl
   const key = String(subjectKey || '').replace(/\D/g, '');
   const hasKey = type === 'master' ? key.length >= 10 : key.length >= 10;
 
-  useEffect(() => {
-    let alive = true;
+  // Телефон очищен — прежнюю подпись сбрасываем в рендере (adjust-state)
+  const [prevHasKey, setPrevHasKey] = useState<boolean | null>(null);
+  if (hasKey !== prevHasKey) {
+    setPrevHasKey(hasKey);
     if (!hasKey) {
       setAlready(null);
       setStaleAt(null);
-      return;
     }
-    setChecking(true);
-    fetch(`/api/contracts?type=${type}&key=${encodeURIComponent(subjectKey || '')}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!alive) return;
-        if (d?.signed && (!d.version || d.version === AGREEMENT_VERSION)) {
-          // Подпись текущей редакции — акцепт засчитан, форма открывается
-          setAlready({ at: d.at, version: d.version || AGREEMENT_VERSION });
-          setStaleAt(null);
-          onChange(true);
-        } else if (d?.signed) {
-          // Подпись прошлой редакции — нужен акцепт новой версии
+  }
+
+  useEffect(() => {
+    if (!hasKey) return;
+    let alive = true;
+    // Проверку подписи в реестре запускаем отложенно — setState не каскадирует
+    // рендер в теле эффекта; таймер чистим при смене ключа/размонтировании
+    const timer = window.setTimeout(() => {
+      setChecking(true);
+      fetch(`/api/contracts?type=${type}&key=${encodeURIComponent(subjectKey || '')}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!alive) return;
+          if (d?.signed && (!d.version || d.version === AGREEMENT_VERSION)) {
+            // Подпись текущей редакции — акцепт засчитан, форма открывается
+            setAlready({ at: d.at, version: d.version || AGREEMENT_VERSION });
+            setStaleAt(null);
+            onChange(true);
+          } else if (d?.signed) {
+            // Подпись прошлой редакции — нужен акцепт новой версии
+            setAlready(null);
+            setStaleAt(d.at || '');
+          } else {
+            setAlready(null);
+            setStaleAt(null);
+          }
+        })
+        .catch(() => {
+          if (!alive) return;
           setAlready(null);
-          setStaleAt(d.at || '');
-        } else {
-          setAlready(null);
           setStaleAt(null);
-        }
-      })
-      .catch(() => {
-        if (!alive) return;
-        setAlready(null);
-        setStaleAt(null);
-      })
-      .finally(() => alive && setChecking(false));
+        })
+        .finally(() => alive && setChecking(false));
+    }, 0);
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [type, key]);
 
-  // После подтверждения блок исчезает (сворачивается в одну строку)
-  useEffect(() => {
+  // После подтверждения блок исчезает (сворачивается в одну строку) —
+  // синхронизация в рендере (adjust-state), без каскада из эффекта
+  const [prevChecked, setPrevChecked] = useState<boolean | null>(null);
+  if (checked !== prevChecked) {
+    setPrevChecked(checked);
     if (checked) setExpanded(false);
-  }, [checked]);
+  }
 
   if (!agreement) return null;
 

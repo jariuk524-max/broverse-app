@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
     id: `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
     title,
     body: text,
-    cta: cta || 'Забрать уровень',
+    cta: cta || 'Открыть направление',
     audience,
     start_at: startAt,
     end_at: endAt,
